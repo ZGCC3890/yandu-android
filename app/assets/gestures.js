@@ -1,6 +1,7 @@
 'use strict';
 (()=>{
     let sel=null,hold=0,tracking=null,blockClickUntil=0,drag=null,frame=0;
+    let examTouchStart=null;
     const handles=['start','end'].map(side=>{
         const h=document.createElement('span');h.className='handle '+side;h.dataset.handle=side;h.hidden=true;document.body.append(h);return h;
     });
@@ -75,6 +76,7 @@
     }
     function beginDrag(x,y){drag={x,y};frame=requestAnimationFrame(scrollFrame);}
     document.addEventListener('touchstart',e=>{
+        examTouchStart=null;
         blockClickUntil=0;
         if(e.touches.length!==1){cancelHold();return;}
         const touch=e.touches[0],h=e.target.closest('.handle');
@@ -85,6 +87,7 @@
             beginDrag(touch.clientX,touch.clientY);return;
         }
         const word=e.target.closest('.w');if(!word)return;
+        if(!canTranslate()){examTouchStart=performance.now();return;}
         cancelHold();tracking={x:touch.clientX,y:touch.clientY};
         const pt=tracking;
         hold=setTimeout(()=>{start(word,true);beginDrag(pt.x,pt.y);},410);
@@ -95,10 +98,14 @@
         if(tracking&&Math.hypot(t.clientX-tracking.x,t.clientY-tracking.y)>8){cancelHold();tracking=null;}
     },{passive:false});
     document.addEventListener('touchend',e=>{
+        if(examTouchStart!==null){
+            if(performance.now()-examTouchStart>=410&&e.cancelable)e.preventDefault();
+            examTouchStart=null;
+        }
         cancelHold();tracking=null;
         if(drag){e.preventDefault();cancelAnimationFrame(frame);drag=null;blockClickUntil=performance.now()+350;finish();}
     },{passive:false});
-    document.addEventListener('touchcancel',()=>{if(drag)clear();else cancelHold();});
+    document.addEventListener('touchcancel',()=>{examTouchStart=null;if(drag)clear();else cancelHold();});
     document.addEventListener('contextmenu',e=>{if(e.target.closest('.scrollpane'))e.preventDefault();});
     document.addEventListener('click',e=>{if(performance.now()<blockClickUntil&&e.target.closest('.scrollpane')){e.stopImmediatePropagation();e.preventDefault();}},true);
     document.addEventListener('scroll',place,true);
