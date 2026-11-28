@@ -1,0 +1,178 @@
+'use strict';
+const $=sel=>document.querySelector(sel);
+const app=$('#app'), overlay=$('#overlay'), popup=$('#translation');
+const ABC='ABCD', years=Object.keys(PAPERS).map(Number).reverse();
+const esc=text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const read=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def;}catch{return def;}};
+const save=(key,val)=>localStorage.setItem(key,JSON.stringify(val));
+const records=read('attempts',{}), last=read('last',{}), yearly=read('year-tabs',{});
+let year=PAPERS[last.y]?last.y:2026, pos=last.i||0, page='archive', reverse=read('reverse',false);
+let optionMode=false, showChinese=false, transVersion=0, prewarm, modalOk=null;
+const scrolls=new Map();
+const recKey=()=>`${year}-${pos}`;
+const current=()=>PAPERS[year][pos];
+function record(){return records[recKey()]??=( {draft:{},graded:false,result:null} );}
+function stats(y){
+    let done=0,right=0;
+    for(let i=0;i<4;i++){const r=records[`${y}-${i}`]?.result;if(r){done++;right+=r.score;}}
+    return {done,right,rate:done?Math.round(100*right/(done*5))+'%':'—'};
+}
+function globalStats(){return years.reduce((s,y)=>{const a=stats(y);s.done+=a.done;s.right+=a.right;return s;},{done:0,right:0});}
+function home(to='archive'){
+    leaveReader(); page=to;
+    const tabs=[['archive','▦','年份目录'],['words','Aa','单词表复习'],['stats','▥','正确率总览'],['settings','⚙','翻译设置']];
+    const total=globalStats();
+    app.innerHTML=`<header class="mast"><i class="brandicon"></i><strong>研读</strong><small>考研英语一 · 阅读理解</small><span class="range">2005 — 2026</span></header><div class="shell"><nav class="rail">${tabs.map(([id,icon,label])=>`<button class="railbtn ${id===to?'on':''}" data-nav="${id}"><span class="ico">${icon}</span><span>${label}</span></button>`).join('')}<div class="railbottom"><p><small>已交卷</small><small class="mono">${total.done} / 88</small></p><div class="bar"><i style="width:${100*total.done/88}%"></i></div></div></nav><section class="homebody enter"></section></div>`;
+    const body=$('.homebody');
+    if(to==='words'){Vocabulary.open(body);return;}
+    if(to==='settings'){
+        body.innerHTML=`<div class="settings"><h1>翻译设置</h1><section><h2>DeepSeek 翻译</h2><p>使用 deepseek-flash 接口，当前对应 DeepSeek V4.1 Flash（1017）。首次打开文章时逐段翻译并保存在本机；已查过的词句可离线回看。</p><button class="action" id="setup">${Tablet.enabled()?'更换翻译凭据':'输入 API Key'}</button></section><section><h2>卷面操作</h2><p>点原文或题干中的词查看语境义。点选项作答；打开右栏的「选项查词」后，点选项文字查词，点字母仍可作答。长按任意单词后拖动，松手翻译选中的句段。</p></section><section><h2>真题来源</h2><p>2005–2025 年试题取自 Structured-Kaoyan-English；2026 年取自懒笔记英语真题。2005–2009 年收录英语分卷前的全国统考试卷。答案按本应用内的选项顺序批改。</p></section></div>`;
+        $('#setup').onclick=()=>setup(()=>home('settings'));return;
+    }
+    if(to==='stats'){
+        body.innerHTML=`<h1>正确率总览</h1><div class="metrics"><div class="metric"><small>综合正确率</small><b>${total.done?Math.round(total.right/(5*total.done)*100)+'%':'—'}</b></div><div class="metric"><small>答对题数</small><b>${total.right}<small> / ${total.done*5}</small></b></div><div class="metric"><small>已交卷篇数</small><b>${total.done}<small> / 88</small></b></div></div><p class="muted">每篇取最近一次交卷成绩，未交卷的篇目不计入正确率。</p><div class="statrow statlabels"><span>年份</span><span>篇目进度</span><span>答对 / 已批改</span><small>正确率</small></div>${years.map(y=>{const a=stats(y);return `<button class="statrow" data-year="${y}"><b>${y}</b><span><small>${a.done} / 4 篇</small><div class="bar"><i style="width:${25*a.done}%"></i></div></span><span class="mono">${a.right} / ${5*a.done}</span><strong>${a.rate}</strong></button>`;}).join('')}`;return;
+    }
+    const lastYear=last.y||2026, lastPos=last.i||0;
+    body.innerHTML=`<div class="heading"><h1>年份目录</h1><span class="eyebrow">22 年 / 88 篇</span></div><div class="hero"><div><small class="blue">${last.y?'最近打开':'从最新真题开始'}</small><h2>${lastYear} <span>·</span> Text ${lastPos+1}</h2><p>阅读 ${ABC[lastPos]}　/　第 ${21+lastPos*5}–${25+lastPos*5} 题</p></div><div class="decbooks" aria-hidden="true">${[...ABC].map(c=>`<i>${c}</i>`).join('')}</div><button class="action primary" id="resume">${last.y?'继续阅读':'打开试卷'}　→</button></div><div class="sectiontitle"><h2>历年真题</h2><button class="sort" id="sort">${reverse?'年份 ↑':'年份 ↓'}</button></div><div class="years">${(reverse?[...years].reverse():years).map(y=>{const a=stats(y),started=Object.keys(records).some(k=>k.startsWith(y+'-')&&Object.keys(records[k].draft).length);return `<button class="year ${a.done===4?'finished':started?'inprogress':''}" data-year="${y}"><b>${y}</b><span class="arrow">↗</span><small>${a.done?`已交 ${a.done}/4 篇 · ${a.rate}`:started?'练习中':'4 篇 · 20 题'}</small></button>`;}).join('')}</div>`;
+    $('#resume').onclick=()=>openPaper(lastYear,lastPos);
+    $('#sort').onclick=()=>{reverse=!reverse;save('reverse',reverse);home();};
+}
+function leaveReader(){
+    if(page==='reader'&&$('#article'))scrolls.set(recKey(),[$('#article').scrollTop,$('#questions').scrollTop]);
+    clearTimeout(prewarm); closePopup(); closeDialog();
+}
+function openPaper(y,i){
+    leaveReader(); year=y; pos=i; page='reader'; showChinese=false; optionMode=false;
+    Object.assign(last,{y,i});yearly[y]=i;save('last',last);save('year-tabs',yearly);
+    drawReader();
+    const stored=scrolls.get(recKey());if(stored){$('#article').scrollTop=stored[0];$('#questions').scrollTop=stored[1];}
+
+    if(Tablet.enabled())prewarm=setTimeout(()=>full().catch(()=>{}),650);
+}
+const tokenPattern=/[A-Za-zÀ-ÖØ-öø-ÿ0-9]+(?:['’‐‑-][A-Za-zÀ-ÖØ-öø-ÿ0-9]+)*/g;
+function words(s){
+    let html='',end=0;
+    for(const m of s.matchAll(tokenPattern)){html+=esc(s.slice(end,m.index))+`<span class="w">${esc(m[0])}</span>`;end=m.index+m[0].length;}
+    return html+esc(s.slice(end));
+}
+const seg=(s,id,cls)=>`<span class="segment ${cls||''}" data-seg="${id}">${words(s)}</span>`;
+function drawReader(){
+    const g=current();
+    app.innerHTML=`<header class="rhead"><button class="back" data-nav="archive" aria-label="回到年份目录">←</button><strong>${year}</strong><span class="rlabel">考研英语${year<2010?'':'一'}</span><nav class="tabs" aria-label="切换阅读篇目">${[...ABC].map((c,i)=>`<button class="${i===pos?'on':''}" data-tab="${i}" aria-label="阅读 ${c}" aria-pressed="${i===pos}">${c}</button>`).join('')}</nav><div class="tools"><small id="count"></small><button class="action primary" id="submit"></button></div></header><div class="reader enter"><section class="panel"><div class="phead"><strong>阅读原文</strong><button id="bilingual">对照译文</button></div><div class="scrollpane" id="article"><h1 class="passage-title">Text ${pos+1} <small>/ ${ABC[pos]}</small></h1>${g.paras.map((p,i)=>`<p class="paragraph"><span class="pn">${String(i+1).padStart(2,'0')}</span>${seg(p,'p'+i)}</p>`).join('')}</div></section><section class="panel"><div class="phead"><strong>题目 <small class="mono">${21+pos*5}–${25+pos*5}</small></strong><button id="lookupMode" aria-pressed="false">选项查词</button></div><div class="scrollpane" id="questions"></div></section></div>`;
+    drawQuestions();
+    $('#bilingual').onclick=toggleChinese;
+    $('#lookupMode').onclick=()=>{optionMode=!optionMode;$('#lookupMode').classList.toggle('on',optionMode);$('#lookupMode').setAttribute('aria-pressed',String(optionMode));closePopup();};
+    $('#submit').onclick=submit;
+}
+function drawQuestions(){
+    const g=current(),r=record(),graded=r.graded;
+    $('#questions').innerHTML=(graded?`<div class="scorebox"><span>本篇成绩</span><b>${r.result.score} / 5</b></div>`:'')+g.qs.map(q=>{
+        const chosen=r.draft[q.n],ok=chosen===q.answer;
+        return `<div class="question" data-n="${q.n}"><div class="qhead"><span class="num">${q.n}.</span>${seg(q.stem,'q'+q.n,'stem')}</div>${q.choices.map((s,i)=>{const c=ABC[i];return `<div class="choice ${c===chosen?'chosen':''} ${graded&&c===q.answer?'good':graded&&chosen===c?'bad':''}" data-choose="${c}"><button class="letter" aria-label="第 ${q.n} 题选 ${c}" aria-pressed="${c===chosen}">${c}</button>${seg(s,'o'+q.n+c,'ctext')}</div>`;}).join('')}${graded?`<p class="feedback ${ok?'':'wrong'}">${ok?'✓ 答对了':`× ${chosen?'你的答案 '+chosen:'未作答'}`}　参考答案 ${q.answer}</p>${q.note?`<p class="note">${esc(q.note)}</p>`:''}`:''}</div>`;
+    }).join('');
+    updateCount();
+}
+function updateCount(){
+    const r=record();$('#count').textContent=`已答 ${Object.keys(r.draft).length} / 5`;
+    $('#submit').textContent=r.graded?'重新练习':'交卷批改';
+}
+function choose(row){
+    const r=record();if(r.graded)return;
+    const question=row.closest('.question'),n=question.dataset.n;
+    r.draft[n]=row.dataset.choose;save('attempts',records);
+    question.querySelectorAll('.choice').forEach(el=>{el.classList.toggle('chosen',el===row);el.querySelector('button').setAttribute('aria-pressed',String(el===row));});updateCount();
+}
+function submit(){
+    const r=record();
+    if(r.graded){dialog('重新练习本篇？','重新交卷前，总览会保留上次成绩。','开始重做',()=>{r.draft={};r.graded=false;save('attempts',records);drawQuestions();$('#questions').scrollTop=0;});return;}
+    const missing=5-Object.keys(r.draft).length;
+    const grade=()=>{closePopup();r.graded=true;r.result={score:current().qs.filter(q=>r.draft[q.n]===q.answer).length};save('attempts',records);drawQuestions();$('#questions').scrollTo({top:0,behavior:'smooth'});};
+    if(missing)dialog(`还有 ${missing} 道题未作答`,'交卷后，未作答的题目按错误计入本篇成绩。','确认交卷',grade);
+    else grade();
+}
+function closeDialog(){overlay.hidden=true;overlay.innerHTML='';modalOk=null;}
+function dialog(title,desc,ok,fn,input=false){
+    overlay.hidden=false;
+    overlay.innerHTML=`<div class="dialog" role="dialog" aria-modal="true"><h2>${esc(title)}</h2><p>${esc(desc)}</p>${input?'<input id="access" type="password" autocomplete="off" autocapitalize="characters" placeholder="输入 DeepSeek API Key"><p id="accessError" class="error" hidden></p>':''}<div class="controls"><button class="action" id="cancel">取消</button><button class="action primary" id="ok">${esc(ok)}</button></div></div>`;
+    modalOk=fn;$('#cancel').onclick=closeDialog;$('#ok').onclick=()=>{const action=modalOk;if(!input)closeDialog();action();};
+}
+function setup(after){
+    dialog('启用语境翻译','输入你自己的 DeepSeek API Key。密钥由本机 Android 密钥库加密保护，翻译请求直接发送至 DeepSeek。','启用',()=>{
+        const value=$('#access').value.trim();
+        if(Tablet.activate(value)){closeDialog();if(after)after();}
+        else{const e=$('#accessError');e.hidden=false;e.textContent='请检查 API Key 的格式后重试。';}
+    },true);
+}
+const active=new Map(), callbacks=new Map();let sequence=0;
+window.translationResult=(id,result,error)=>{const cb=callbacks.get(id);if(!cb)return;callbacks.delete(id);error?cb.reject(new Error(error)):cb.resolve(result);};
+function request(key,src,isFull){
+    const saved=Tablet.cached(key);if(saved)return Promise.resolve(saved);
+    if(active.has(key))return active.get(key);
+    if(!Tablet.enabled())return Promise.reject(new Error('请先输入 API Key。'));
+    const id=++sequence;
+    const promise=new Promise((resolve,reject)=>{callbacks.set(id,{resolve,reject});Tablet.request(id,key,JSON.stringify(src),isFull);}).finally(()=>active.delete(key));
+    active.set(key,promise);return promise;
+}
+const prefix=()=>`paper-v1:${recKey()}:`;
+function full(){return request(prefix()+'article',current().paras,true).then(JSON.parse);}
+async function toggleChinese(){
+    if(showChinese){showChinese=false;document.querySelectorAll('.translated').forEach(n=>n.remove());$('#bilingual').textContent='对照译文';return;}
+    if(!Tablet.enabled()&&!Tablet.cached(prefix()+'article')){setup(toggleChinese);return;}
+    const key=recKey(),btn=$('#bilingual');btn.disabled=true;btn.textContent='翻译中…';
+    try{const zh=await full();if(page!=='reader'||key!==recKey()||!btn.isConnected)return;
+        $('#article').querySelectorAll('.paragraph').forEach((p,i)=>{const d=document.createElement('p');d.className='translated';d.textContent=zh[i];p.after(d);});showChinese=true;btn.textContent='收起译文';
+    }catch(e){if(btn.isConnected){btn.textContent='重试译文';dialog('全文翻译未完成',e.message,'重试',toggleChinese);}}
+    finally{btn.disabled=false;}
+}
+function closePopup(){transVersion++;popup.hidden=true;if(window.clearMarks)clearMarks();}
+async function lookup(selected,segments,pane){
+    const version=++transVersion, g=current(), key=prefix(),context=segments.map(s=>s.textContent.trim());
+    const ids=segments.map(s=>s.dataset.seg);
+    popup.hidden=false;popup.className=pane.id==='article'?'right':'';
+    popup.innerHTML=`<div class="popuphead"><small>语境翻译 · DeepSeek</small><button class="xbtn" aria-label="关闭翻译">×</button></div><div class="phrase">${esc(selected)}</div><div class="transbody">正在获取译文…</div>`;
+    popup.querySelector('.xbtn').onclick=closePopup;
+    const run=()=>lookup(selected,segments,pane);
+    try{
+        let translated,raw=Tablet.cached(key+'article'), refs=raw?JSON.parse(raw):null;
+        const paras=ids.every(id=>/^p\d+$/.test(id));
+        const numbers=paras?ids.map(id=>+id.slice(1)):[];
+        const norm=s=>s.replace(/[\s\p{P}]/gu,'').toLowerCase();
+        if(paras&&norm(context.join(' '))===norm(selected)){
+            refs=refs||await full();translated=numbers.map(i=>refs[i]).join('\n');
+        }else{
+            const payload={selected,context:context.join('\n')};
+            if(refs&&paras)payload.reference=numbers.map(i=>refs[i]).join('\n');
+            if(!paras){const q=g.qs.find(q=>ids.some(id=>id.startsWith('q'+q.n)||id.startsWith('o'+q.n)));if(q)payload.question=q.stem;}
+            translated=await request(key+JSON.stringify([ids,selected]),payload,false);
+        }
+        if(version===transVersion){
+            popup.querySelector('.transbody').textContent=translated;
+            if(selected.match(tokenPattern)?.[0]===selected && /\p{L}/u.test(selected)){
+                Vocabulary.offer(popup,selected,translated);
+            }
+        }
+    }catch(e){if(version!==transVersion)return;
+        popup.querySelector('.transbody').innerHTML=`${esc(e.message)}<br><button class="action">${Tablet.enabled()?'重新获取':'启用翻译'}</button>`;
+        popup.querySelector('.action').onclick=()=>Tablet.enabled()?run():setup(run);
+    }
+}
+app.addEventListener('click',e=>{
+    const n=e.target.closest('[data-nav]');if(n){home(n.dataset.nav);return;}
+    const y=e.target.closest('[data-year]');if(y){const yr=+y.dataset.year;openPaper(yr,yearly[yr]||0);return;}
+    const t=e.target.closest('[data-tab]');if(t&&+t.dataset.tab!==pos){openPaper(year,+t.dataset.tab);return;}
+    if(page!=='reader')return;
+    const row=e.target.closest('.choice'),word=e.target.closest('.w');
+    if(row&&(!word||(!optionMode&&!record().graded))){closePopup();choose(row);return;}
+    if(word){window.singleWord(word);}
+});
+window.backAction=()=>{
+    if(!overlay.hidden){closeDialog();return true;}
+    if(!popup.hidden){closePopup();return true;}
+    if(page==='words'&&Vocabulary.back())return true;
+    if(page!=='archive'){home();return true;}
+    return false;
+};
+home();
+
+
+
