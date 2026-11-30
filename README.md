@@ -1,6 +1,6 @@
 # 研读 · YanDu
 
-研读是为 Android 平板横屏设计的考研英语阅读练习册。它收录 2005–2026 年的 88 篇阅读、440 道题。左栏读原文，右栏作答；遇到生词，可以把这个词在原文中的中文释义收进单词表，稍后单独复习。
+研读是为 Android 平板横屏设计的考研英语阅读练习册。它收录 2004–2026 年的 92 篇阅读、460 道题。左栏读原文，右栏作答；遇到生词，可以把这个词在原文中的中文释义收进单词表，稍后单独复习。
 
 **[下载最新版 APK](https://github.com/ZGCC3890/yandu-android/releases/latest)** · Android 8.0 或更高版本，建议使用已更新的 Android 系统 WebView。已有正式版的用户可直接覆盖安装，保留练习进度、单词和翻译缓存。
 
@@ -16,9 +16,15 @@
 
 ## 查词和翻译
 
-在「翻译设置」填入自己的 DeepSeek API Key。密钥由 Android Keystore 加密保护；应用直接向 DeepSeek 请求翻译。全文请求包含当前文章，查词和划句请求包含选文及其上下文。费用由该 Key 对应的 DeepSeek 账户承担。翻译使用 `deepseek-flash`。[DeepSeek API 文档](https://api-docs.deepseek.com/)
+在「翻译与更新」填入自己的 DeepSeek API Key。密钥由 Android Keystore 加密保护；应用直接向 DeepSeek 请求翻译。全文请求包含当前文章，查词和划句请求包含选文及其上下文。费用由该 Key 对应的 DeepSeek 账户承担。翻译使用 `deepseek-flash`。[DeepSeek API 文档](https://api-docs.deepseek.com/)
 
-每篇首次交卷前可以双击原文、题干或选项中的一个单词来高亮，再双击同一处可取消。标记随篇目保存在本机；即使已有缓存，也要交卷后才能看这篇的译文。交卷后，点原文或题干中的英文单词可查看语境义。打开「选项查词」后，点选项文字查词，点字母仍可作答。长按单词并拖动可选中句段。启用翻译后，首次交卷后会准备该篇的逐段译文，重新练习时仍可查词。「对照译文」可展开中英文对照。成功获取的全文、词义和句译都缓存在本机，重复打开可离线读取。做题、批改和复习已收藏的词也可离线使用。
+双击原文、题干或选项中的单词可高亮，再双击同一处可取消。标记随篇目保存在本机，交卷前后都可以修改。
+
+交卷后，单击单词可查看语境义，长按并拖动可翻译句段。「对照译文」可展开逐段翻译。点击「开始重做」会收起本篇译文并锁定全文、查词和划句翻译，再次交卷后解锁。已获取的译文缓存在本机，再次查看可直接读取。做题、批改和复习已收藏的词均可离线使用。
+
+## 启动检查更新
+
+在「翻译与更新 → 设置 GitHub 授权」填入自己有权访问本仓库的 fine-grained token。选择本仓库并授予 `Contents: Read-only` 即可。授权保存在本机，使用 Android Keystore 加密。授权后，每次打开应用或从后台返回时，研读都会向 GitHub 查询最新正式 Release，按数字对比已安装版本和发布标签。发现新版会提示打开 GitHub 下载 APK。私有仓库的下载页面需要在浏览器中登录有权访问的账号。也可在设置中手动检查、更换或清除授权。[GitHub Release 接口说明](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 
 ## 单词表复习
 
@@ -46,9 +52,9 @@
 python build.py
 ```
 
-调试包生成在 `build/YanDu-1.2.0-debug.apk`。连接已启用 USB 调试的平板后，可执行 `adb install -r build/YanDu-1.2.0-debug.apk`。自行构建的调试包和 GitHub 正式版使用不同签名；为保留已有数据，正式版用户请使用 Release 提供的 APK 更新。
+调试包生成在 `build/YanDu-1.3.0-debug.apk`。连接已启用 USB 调试的平板后，可执行 `adb install -r build/YanDu-1.3.0-debug.apk`。自行构建的调试包和 GitHub 正式版使用不同签名；为保留已有数据，正式版用户请使用 Release 提供的 APK 更新。
 
-使用自己的签名发布时，设置以下环境变量，再运行 `python build.py --release`。正式包生成在 `build/YanDu-1.2.0.apk`。
+使用自己的签名发布时，设置以下环境变量，再运行 `python build.py --release`。正式包生成在 `build/YanDu-1.3.0.apk`。
 
 | 环境变量 | 内容 |
 | --- | --- |
@@ -58,7 +64,9 @@ python build.py
 
 ## 题源与许可
 
-2005–2009 年采用英语分卷前的全国统考试卷，2010–2026 年采用英语一。收录范围为阅读理解 Part A，每年 4 篇、每篇 5 道。2005–2025 年的试题与选项依据结构化题库整理，2026 年依据懒笔记整理并与启航参考答案核对。[Structured-Kaoyan-English](https://github.com/LIziak112/structured-kaoyan-english/tree/ce0e9ac7c48e74738ffaeb04ff7033e69ea314c9) · [2026 年整卷](https://english-exam.lazynote.cn/kaoyan/paper/2026-english-one/) · [启航 2026 年参考答案](https://19654776.s21i.faiusr.com/61/ABUIABA9GAAgyKeiygYotMDj1Ac.pdf)
+2004–2009 年采用英语分卷前的全国统考试卷，2010–2026 年采用英语一。收录范围为阅读理解 Part A，每年 4 篇、每篇 5 道。2004 年保留原卷第 41–60 题的编号，参考答案已与中国教育在线核对。[2004 年答案](https://kaoyan.eol.cn/fu_xi/yingyu/201209/t20120912_842964.shtml)
+
+2004–2025 年的试题与选项依据结构化题库整理，2026 年依据懒笔记整理并与启航参考答案核对。[Structured-Kaoyan-English](https://github.com/LIziak112/structured-kaoyan-english/tree/ce0e9ac7c48e74738ffaeb04ff7033e69ea314c9) · [2026 年整卷](https://english-exam.lazynote.cn/kaoyan/paper/2026-english-one/) · [启航 2026 年参考答案](https://19654776.s21i.faiusr.com/61/ABUIABA9GAAgyKeiygYotMDj1Ac.pdf)
 
 参考答案与应用内的选项顺序对应。两个题目的教辅答案存在分歧，应用在交卷后给出说明：2009 年第 34 题按 C 计分，2023 年第 33 题按 A 计分。
 
