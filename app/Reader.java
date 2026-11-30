@@ -64,6 +64,8 @@ public class Reader extends Activity {
         String version;
         try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
         catch(android.content.pm.PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
+        // Remove the encrypted update token saved by versions 1.3 and 1.4.
+        getPreferences(MODE_PRIVATE).edit().remove("github-update-access").apply();
         updates=new ReleaseUpdates(this,version);
         view.addJavascriptInterface(updates,"Updates");
         setContentView(view);
@@ -109,20 +111,18 @@ public class Reader extends Activity {
         c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,encrypted,from,12));
         return c.doFinal(encrypted,from+12,encrypted.length-from-12);
     }
-    boolean hasSecret(String name) { return getPreferences(0).contains(name); }
-    void forgetSecret(String name) { getPreferences(0).edit().remove(name).apply(); }
-    String readSecret(String name) throws Exception {
-        String data=getPreferences(0).getString(name,"");
+    private String translationKey() throws Exception {
+        String data=getPreferences(0).getString("access","");
         if(data.isEmpty()) throw new IOException("Missing credential");
         return new String(decrypt(Base64.decode(data,Base64.NO_WRAP),0,deviceKey()),UTF_8);
     }
-    void storeSecret(String name,String value) throws Exception {
+    private void storeTranslationKey(String value) throws Exception {
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,deviceKey());
         ByteArrayOutputStream merged=new ByteArrayOutputStream();
         merged.write(cipher.getIV());
         merged.write(cipher.doFinal(value.getBytes(UTF_8)));
-        if(!getPreferences(0).edit().putString(name,Base64.encodeToString(merged.toByteArray(),Base64.NO_WRAP)).commit())
+        if(!getPreferences(0).edit().putString("access",Base64.encodeToString(merged.toByteArray(),Base64.NO_WRAP)).commit())
             throw new IOException("Unable to save credential");
     }
     private void notifyResult(int id,String value,String error) {
@@ -130,12 +130,12 @@ public class Reader extends Activity {
         runOnUiThread(()->{if(!isDestroyed())view.evaluateJavascript(call,null);});
     }
     public class Bridge {
-        @JavascriptInterface public boolean enabled(){return hasSecret("access");}
+        @JavascriptInterface public boolean enabled(){return getPreferences(0).contains("access");}
         @JavascriptInterface public boolean activate(String input) {
             try {
                 String text=input.trim();
                 if(!text.matches("sk-[A-Za-z0-9_-]{12,150}")) return false;
-                storeSecret("access",text);
+                storeTranslationKey(text);
                 return true;
             } catch(Exception e){return false;}
         }
@@ -169,7 +169,7 @@ public class Reader extends Activity {
                     conn.setConnectTimeout(18000); conn.setReadTimeout(120000);
                     conn.setRequestMethod("POST"); conn.setDoOutput(true);
                     conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
-                    conn.setRequestProperty("Authorization","Bearer "+readSecret("access"));
+                    conn.setRequestProperty("Authorization","Bearer "+translationKey());
                     try(OutputStream out=conn.getOutputStream()){out.write(body.toString().getBytes(UTF_8));}
                     int status=conn.getResponseCode();
                     if(status!=200) {

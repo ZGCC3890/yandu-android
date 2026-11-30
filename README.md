@@ -24,7 +24,7 @@
 
 ## 启动检查更新
 
-在「翻译与更新 → 设置 GitHub 授权」填入自己有权访问本仓库的 fine-grained token。选择本仓库并授予 `Contents: Read-only` 即可。授权保存在本机，使用 Android Keystore 加密。授权后，每次打开应用或从后台返回时，研读都会向 GitHub 查询最新正式 Release，按数字对比已安装版本和发布标签。发现新版会提示打开 GitHub 下载 APK。私有仓库的下载页面需要在浏览器中登录有权访问的账号。也可在设置中手动检查、更换或清除授权。[GitHub Release 接口说明](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+每次打开应用或从后台返回时，研读都会匿名查询 GitHub 上的最新正式 Release，并与本机版本比较。发现新版后，点「去 GitHub 下载」即可打开公开下载页，覆盖安装 APK。也可以在「翻译与更新」中点「检查更新」。从 v1.3 或 v1.4 升级时，应用会自动清除之前保存在本机的 GitHub 更新令牌。[GitHub Release 接口说明](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 
 ## 单词表复习
 
@@ -52,9 +52,9 @@
 python build.py
 ```
 
-调试包生成在 `build/YanDu-1.4.0-debug.apk`。连接已启用 USB 调试的平板后，可执行 `adb install -r build/YanDu-1.4.0-debug.apk`。自行构建的调试包和 GitHub 正式版使用不同签名；为保留已有数据，正式版用户请使用 Release 提供的 APK 更新。
+调试包生成在 `build/YanDu-1.5.0-debug.apk`。连接已启用 USB 调试的平板后，可执行 `adb install -r build/YanDu-1.5.0-debug.apk`。自行构建的调试包和 GitHub 正式版使用不同签名；为保留已有数据，正式版用户请使用 Release 提供的 APK 更新。
 
-使用自己的签名发布时，设置以下环境变量，再运行 `python build.py --release`。正式包生成在 `build/YanDu-1.4.0.apk`。
+使用自己的签名发布时，设置以下环境变量，再运行 `python build.py --release`。正式包生成在 `build/YanDu-1.5.0.apk`。
 
 | 环境变量 | 内容 |
 | --- | --- |

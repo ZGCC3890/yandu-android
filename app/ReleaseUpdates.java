@@ -4,10 +4,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
-import android.text.InputType;
 import android.webkit.JavascriptInterface;
-import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.Toast;
 import org.json.JSONObject;
 import java.io.InputStream;
@@ -20,12 +17,10 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class ReleaseUpdates {
     private static final String REPO = "ZGCC3890/yandu-android";
-    private static final String TOKEN = "github-update-access";
-    private static final String NEED_ACCESS = "请设置 GitHub 授权，以便检查私有仓库的更新。";
     private final Reader owner;
     private final String installed;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private volatile String message = NEED_ACCESS;
+    private volatile String message = "等待检查更新。";
     private int generation;
     private boolean visible;
     private AlertDialog updatePrompt;
@@ -49,64 +44,16 @@ public final class ReleaseUpdates {
     void close() { worker.shutdownNow(); }
 
     @JavascriptInterface public String status() { return "当前版本 " + installed + " · " + message; }
-    @JavascriptInterface public boolean configured() { return owner.hasSecret(TOKEN); }
     @JavascriptInterface public void checkNow() { owner.runOnUiThread(this::check); }
-    @JavascriptInterface public void configure() { owner.runOnUiThread(this::showConfiguration); }
 
     private void setMessage(String text) {
         message = text;
         owner.refreshUpdateStatus();
     }
 
-    private void showConfiguration() {
-        if (!visible) return;
-        EditText token = new EditText(owner);
-        token.setSingleLine(true);
-        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        token.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        token.setHint("github_pat_…");
-        LinearLayout field = new LinearLayout(owner);
-        int padding = (int)(24 * owner.getResources().getDisplayMetrics().density);
-        field.setPadding(padding, 0, padding, 0);
-        field.addView(token, new LinearLayout.LayoutParams(-1, -2));
-        AlertDialog.Builder builder = new AlertDialog.Builder(owner)
-            .setTitle("GitHub 更新授权")
-            .setMessage("在 GitHub 的 Fine-grained personal access tokens 中选择 " + REPO
-                + "，授予 Contents 只读权限，再将令牌粘贴到这里。")
-            .setView(field).setNegativeButton("取消", null).setPositiveButton("保存并检查", null);
-        if (configured()) {
-            builder.setNeutralButton("清除授权", (dialog, which) -> {
-                owner.forgetSecret(TOKEN);
-                check();
-            });
-        } else {
-            builder.setNeutralButton("去 GitHub 创建", (dialog, which) ->
-                openUrl("https://github.com/settings/personal-access-tokens/new?name=YanDu%20updates&target_name=ZGCC3890&contents=read"));
-        }
-        AlertDialog dialog = builder.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String value = token.getText().toString().trim();
-            if (!value.matches("github_pat_[A-Za-z0-9_]{16,255}")) {
-                token.setError("请填写 GitHub 的 fine-grained token");
-                return;
-            }
-            try {
-                owner.storeSecret(TOKEN, value);
-                dialog.dismiss();
-                check();
-            } catch (Exception e) {
-                token.setError("保存失败，请重试");
-            }
-        });
-    }
-
     private void check() {
         if (!visible || owner.isFinishing()) return;
         final int request = ++generation;
-        if (!configured()) {
-            setMessage(NEED_ACCESS);
-            return;
-        }
         setMessage("正在查询 GitHub…");
         worker.execute(() -> {
             String status;
@@ -120,7 +67,6 @@ public final class ReleaseUpdates {
                 connection.setReadTimeout(9000);
                 connection.setRequestProperty("Accept", "application/vnd.github+json");
                 connection.setRequestProperty("User-Agent", "YanDu-Android/" + installed);
-                connection.setRequestProperty("Authorization", "Bearer " + owner.readSecret(TOKEN));
                 int code = connection.getResponseCode();
                 if (code == 200) {
                     try (InputStream input = connection.getInputStream(); Scanner body = new Scanner(input, "UTF-8")) {
@@ -131,15 +77,15 @@ public final class ReleaseUpdates {
                         if (compareVersions(tag, installed) > 0) newer = tag;
                         status = newer == null ? "已是最新正式版。" : "可更新至 " + newer + "。";
                     }
-                } else if (code == 401 || code == 403 || code == 404) {
-                    status = "GitHub 无法读取 Release（" + code + "）。请检查令牌、仓库访问权限或请求限额。";
+                } else if (code == 429 || (code == 403 && "0".equals(connection.getHeaderField("X-RateLimit-Remaining")))) {
+                    status = "GitHub 请求次数已达上限，请稍后再试。";
                 } else {
                     status = "检查失败（HTTP " + code + "），可以稍后重试。";
                 }
             } catch (IllegalArgumentException | org.json.JSONException error) {
                 status = "无法识别 GitHub Release 的版本信息。";
             } catch (Exception error) {
-                status = "暂时无法连接 GitHub 或读取授权，可以稍后重试。";
+                status = "暂时无法连接 GitHub，可以稍后重试。";
             } finally {
                 if (connection != null) connection.disconnect();
             }

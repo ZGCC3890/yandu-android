@@ -132,17 +132,13 @@ function home(to='archive'){
     leaveReader(); page=to;
     const tabs=[['archive','▦','年份目录'],['words','Aa','单词表复习'],['stats','▥','正确率总览'],['settings','⚙','翻译与更新']];
     const total=globalStats();
-    app.innerHTML=`<header class="mast"><i class="brandicon"></i><strong>研读</strong><small>考研英语一 · 阅读理解</small><span class="range">${years[years.length-1]} — ${years[0]}</span></header><div class="shell"><nav class="rail">${tabs.map(([id,icon,label])=>`<button class="railbtn ${id===to?'on':''}" data-nav="${id}"><span class="ico">${icon}</span><span>${label}</span></button>`).join('')}<div class="railbottom"><button class="sort" id="enableUpdates" hidden>启用更新提醒</button><p><small>已交卷</small><small class="mono">${total.done} / ${passageCount}</small></p><div class="bar"><i style="width:${100*total.done/passageCount}%"></i></div></div></nav><section class="homebody enter"></section></div>`;
-    const enableUpdates=$('#enableUpdates');
-    enableUpdates.hidden=Updates.configured();
-    enableUpdates.onclick=()=>Updates.configure();
+    app.innerHTML=`<header class="mast"><i class="brandicon"></i><strong>研读</strong><small>考研英语一 · 阅读理解</small><span class="range">${years[years.length-1]} — ${years[0]}</span></header><div class="shell"><nav class="rail">${tabs.map(([id,icon,label])=>`<button class="railbtn ${id===to?'on':''}" data-nav="${id}"><span class="ico">${icon}</span><span>${label}</span></button>`).join('')}<div class="railbottom"><p><small>已交卷</small><small class="mono">${total.done} / ${passageCount}</small></p><div class="bar"><i style="width:${100*total.done/passageCount}%"></i></div></div></nav><section class="homebody enter"></section></div>`;
     const body=$('.homebody');
     if(to==='words'){Vocabulary.open(body);return;}
     if(to==='settings'){
-        body.innerHTML=`<div class="settings"><h1>翻译与更新</h1><section><h2>GitHub 更新</h2><p id="updateStatus"></p><button class="action" id="checkUpdate">检查更新</button> <button class="action" id="updateAccess">设置 GitHub 授权</button></section><section><h2>DeepSeek 翻译</h2><p>使用 deepseek-flash 接口，当前对应 DeepSeek V4.1 Flash（1017）。每篇交卷后会准备译文并缓存在本机。重做期间，译文会收起，再次交卷后可继续查看。</p><button class="action" id="setup">${Tablet.enabled()?'更换翻译凭据':'输入 API Key'}</button></section><section><h2>卷面操作</h2><p>双击原文、题干或选项中的单词可高亮，再双击同一处可取消。答题时单击选项作答。横拖可标记一行，长按后拖动可跨行标记。再划过已全部高亮的范围可取消。交卷后，单击任意英文单词查词，长按并拖动可翻译句段。</p></section><section><h2>真题来源</h2><p>2004–2025 年试题取自 Structured-Kaoyan-English；2026 年取自懒笔记英语真题。2004–2009 年收录英语分卷前的全国统考试卷。答案按本应用内的选项顺序批改。</p></section></div>`;
+        body.innerHTML=`<div class="settings"><h1>翻译与更新</h1><section><h2>GitHub 更新</h2><p id="updateStatus"></p><button class="action" id="checkUpdate">检查更新</button></section><section><h2>DeepSeek 翻译</h2><p>使用 deepseek-flash 接口，当前对应 DeepSeek V4.1 Flash（1017）。每篇交卷后会准备译文并缓存在本机。重做期间，译文会收起，再次交卷后可继续查看。</p><button class="action" id="setup">${Tablet.enabled()?'更换翻译凭据':'输入 API Key'}</button></section><section><h2>卷面操作</h2><p>双击原文、题干或选项中的单词可高亮，再双击同一处可取消。答题时单击选项作答。横拖可标记一行，长按后拖动可跨行标记。再划过已全部高亮的范围可取消。交卷后，单击任意英文单词查词，长按并拖动可翻译句段。</p></section><section><h2>真题来源</h2><p>2004–2025 年试题取自 Structured-Kaoyan-English；2026 年取自懒笔记英语真题。2004–2009 年收录英语分卷前的全国统考试卷。答案按本应用内的选项顺序批改。</p></section></div>`;
         window.refreshUpdateStatus();
         $('#checkUpdate').onclick=()=>Updates.checkNow();
-        $('#updateAccess').onclick=()=>Updates.configure();
         $('#setup').onclick=()=>setup(()=>home('settings'));return;
     }
     if(to==='stats'){
@@ -305,9 +301,8 @@ window.backAction=()=>{
     return false;
 };
 window.refreshUpdateStatus=()=>{
-    const status=$('#updateStatus'), enable=$('#enableUpdates');
+    const status=$('#updateStatus');
     if(status)status.textContent=Updates.status();
-    if(enable)enable.hidden=Updates.configured();
 };
 home();
 
