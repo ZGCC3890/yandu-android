@@ -26,15 +26,91 @@ function settleWordTap(commit=true){
     else if(row)choose(row);
 }
 
+// v1.3 stored word marks by character offset. Move marks only in corrected text.
+function migrateWordSpacing(){
+    const changes={
+        '2005-1':{
+            o26A:{"0":[0,6,10,13,24,33,36,40,52,60,68,72]},
+            o26B:{"4":[4,11],"13":[14,20,27],"27":[30,38],"37":[41],"41":[45,50],"53":[58,62]},
+            q29:{"0":[0,10,13,17],"21":[25,30,37,41,56,59,65,72]},
+        },
+        '2005-3':{
+            q38:{"0":[0,3,9],"10":[12],"14":[16,26,37,43,53,58,65]},
+            q39:{"0":[0,4,16,19,29,34,37,48,55,61,65]},
+        },
+        '2006-0':{
+            q24:{"4":[4,8],"14":[15],"29":[30],"33":[34],"39":[40],"46":[47],"56":[57],"59":[60],"69":[70]},
+        },
+        '2007-0':{
+            q25:{"73":[73,76]},
+        },
+        '2007-1':{
+            q28:{"71":[63],"73":[72]},
+            o28C:{"12":[4],"14":[13],"19":[18],"22":[21],"25":[24],"33":[32],"37":[36],"42":[41],"47":[46,50]},
+            o29A:{"51":[46,52]},
+            q30:{"20":[12],"22":[21],"31":[30],"39":[38],"42":[41]},
+        },
+        '2007-2':{
+            q31:{"7":[0],"9":[8],"23":[22],"32":[31],"36":[35],"39":[38],"47":[46],"57":[56],"62":[61,64]},
+            q32:{"31":[25],"33":[32],"41":[40],"49":[48],"56":[55],"60":[59]},
+        },
+        '2007-3':{
+            o38A:{"43":[43,52]},
+        },
+        '2009-1':{
+            o30A:{"21":[21,25]},
+        },
+        '2009-2':{
+            q33:{"60":[60,63]},
+        },
+        '2019-2':{
+            o35B:{"43":[43,46]},
+        },
+        '2019-3':{
+            q38:{"60":[60,65]},
+        },
+        '2022-3':{
+            q38:{"55":[55,66]},
+        },
+    };
+    let changed=false;
+    for(const [passage,segments] of Object.entries(changes)){
+        const attempt=records[passage];
+        if(!attempt?.marks||attempt.markVersion===2)continue;
+        const marks={};
+        for(const [key,marked] of Object.entries(attempt.marks)){
+            if(!marked)continue;
+            const [id,offset]=key.split('-');
+            const offsets=segments[id]?.[offset];
+            if(offsets){for(const next of offsets)marks[id+'-'+next]=true;}
+            else marks[key]=true;
+        }
+        attempt.marks=marks;
+        attempt.markVersion=2;
+        changed=true;
+    }
+    if(changed)save('attempts',records);
+}
+migrateWordSpacing();
+
+function toggleWordMarks(words){
+    const r=record(),marks=r.marks??={};
+    const highlight=words.some(word=>!marks[word.dataset.mark]);
+    for(const word of words){
+        const key=word.dataset.mark;
+        if(highlight)marks[key]=true;
+        else delete marks[key];
+        word.classList.toggle('inkmark',highlight);
+    }
+    r.markVersion=2;
+    save('attempts',records);
+}
+
 function wordTap(word,row){
     if(pendingWordTap?.word===word){
         settleWordTap(false);
         closePopup();
-        const r=record(),marks=r.marks??={};
-        const key=word.dataset.mark;
-        if(marks[key])delete marks[key];else marks[key]=true;
-        word.classList.toggle('inkmark',Boolean(marks[key]));
-        save('attempts',records);
+        toggleWordMarks([word]);
         return;
     }
     settleWordTap();
@@ -63,7 +139,7 @@ function home(to='archive'){
     const body=$('.homebody');
     if(to==='words'){Vocabulary.open(body);return;}
     if(to==='settings'){
-        body.innerHTML=`<div class="settings"><h1>翻译与更新</h1><section><h2>GitHub 更新</h2><p id="updateStatus"></p><button class="action" id="checkUpdate">检查更新</button> <button class="action" id="updateAccess">设置 GitHub 授权</button></section><section><h2>DeepSeek 翻译</h2><p>使用 deepseek-flash 接口，当前对应 DeepSeek V4.1 Flash（1017）。每篇交卷后会准备译文并缓存在本机。重做期间，译文会收起，再次交卷后可继续查看。</p><button class="action" id="setup">${Tablet.enabled()?'更换翻译凭据':'输入 API Key'}</button></section><section><h2>卷面操作</h2><p>双击原文、题干或选项中的单词可高亮，再双击同一处可取消。答题时单击选项作答。交卷后，单击任意英文单词查词，长按并拖动可翻译句段。</p></section><section><h2>真题来源</h2><p>2004–2025 年试题取自 Structured-Kaoyan-English；2026 年取自懒笔记英语真题。2004–2009 年收录英语分卷前的全国统考试卷。答案按本应用内的选项顺序批改。</p></section></div>`;
+        body.innerHTML=`<div class="settings"><h1>翻译与更新</h1><section><h2>GitHub 更新</h2><p id="updateStatus"></p><button class="action" id="checkUpdate">检查更新</button> <button class="action" id="updateAccess">设置 GitHub 授权</button></section><section><h2>DeepSeek 翻译</h2><p>使用 deepseek-flash 接口，当前对应 DeepSeek V4.1 Flash（1017）。每篇交卷后会准备译文并缓存在本机。重做期间，译文会收起，再次交卷后可继续查看。</p><button class="action" id="setup">${Tablet.enabled()?'更换翻译凭据':'输入 API Key'}</button></section><section><h2>卷面操作</h2><p>双击原文、题干或选项中的单词可高亮，再双击同一处可取消。答题时单击选项作答。横拖可标记一行，长按后拖动可跨行标记。再划过已全部高亮的范围可取消。交卷后，单击任意英文单词查词，长按并拖动可翻译句段。</p></section><section><h2>真题来源</h2><p>2004–2025 年试题取自 Structured-Kaoyan-English；2026 年取自懒笔记英语真题。2004–2009 年收录英语分卷前的全国统考试卷。答案按本应用内的选项顺序批改。</p></section></div>`;
         window.refreshUpdateStatus();
         $('#checkUpdate').onclick=()=>Updates.checkNow();
         $('#updateAccess').onclick=()=>Updates.configure();
@@ -94,7 +170,7 @@ function updateTranslationAccess(){
     const allowed=canTranslate();
     $('#bilingual').disabled=!allowed;
     $('#bilingual').textContent=allowed?'对照译文':'交卷后可翻译';
-    $('#markHint').textContent=allowed?'单击查词 · 双击切换标记':'双击切换标记';
+    $('#markHint').textContent=allowed?'单击查词 · 双击切换标记':'横拖标记 · 长按跨行';
     clearTimeout(prewarm);
     if(allowed&&Tablet.enabled())prewarm=setTimeout(()=>full().catch(()=>{}),650);
 }

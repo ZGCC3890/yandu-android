@@ -18,7 +18,7 @@
 
 在「翻译与更新」填入自己的 DeepSeek API Key。密钥由 Android Keystore 加密保护；应用直接向 DeepSeek 请求翻译。全文请求包含当前文章，查词和划句请求包含选文及其上下文。费用由该 Key 对应的 DeepSeek 账户承担。翻译使用 `deepseek-flash`。[DeepSeek API 文档](https://api-docs.deepseek.com/)
 
-双击原文、题干或选项中的单词可高亮，再双击同一处可取消。标记随篇目保存在本机，交卷前后都可以修改。
+双击原文、题干或选项中的单词可高亮，再双击同一处可取消。答题或重做时，从一个单词向左或向右拖动可高亮一行，长按后拖动可跨行标记。松手保存，再划过一段已全部高亮的文字可取消该段标记。直接上下滑动可以翻页。标记随篇目保存在本机，交卷前后都可以修改。
 
 交卷后，单击单词可查看语境义，长按并拖动可翻译句段。「对照译文」可展开逐段翻译。点击「开始重做」会收起本篇译文并锁定全文、查词和划句翻译，再次交卷后解锁。已获取的译文缓存在本机，再次查看可直接读取。做题、批改和复习已收藏的词均可离线使用。
 
@@ -52,9 +52,9 @@
 python build.py
 ```
 
-调试包生成在 `build/YanDu-1.3.0-debug.apk`。连接已启用 USB 调试的平板后，可执行 `adb install -r build/YanDu-1.3.0-debug.apk`。自行构建的调试包和 GitHub 正式版使用不同签名；为保留已有数据，正式版用户请使用 Release 提供的 APK 更新。
+调试包生成在 `build/YanDu-1.4.0-debug.apk`。连接已启用 USB 调试的平板后，可执行 `adb install -r build/YanDu-1.4.0-debug.apk`。自行构建的调试包和 GitHub 正式版使用不同签名；为保留已有数据，正式版用户请使用 Release 提供的 APK 更新。
 
-使用自己的签名发布时，设置以下环境变量，再运行 `python build.py --release`。正式包生成在 `build/YanDu-1.3.0.apk`。
+使用自己的签名发布时，设置以下环境变量，再运行 `python build.py --release`。正式包生成在 `build/YanDu-1.4.0.apk`。
 
 | 环境变量 | 内容 |
 | --- | --- |

@@ -1,7 +1,6 @@
 'use strict';
 (()=>{
     let sel=null,hold=0,tracking=null,blockClickUntil=0,drag=null,frame=0;
-    let examTouchStart=null;
     const handles=['start','end'].map(side=>{
         const h=document.createElement('span');h.className='handle '+side;h.dataset.handle=side;h.hidden=true;document.body.append(h);return h;
     });
@@ -16,7 +15,9 @@
         if(!sel||!sel.handles){handles.forEach(h=>h.hidden=true);return;}
         const bounds=sel.pane.getBoundingClientRect();
         [Math.min(sel.a,sel.b),Math.max(sel.a,sel.b)].forEach((index,i)=>{
-            const r=sel.words[index].getBoundingClientRect(),h=handles[i];
+            const rects=sel.words[index].getClientRects(),h=handles[i];
+            const r=rects[i?rects.length-1:0];
+            if(!r){h.hidden=true;return;}
             h.hidden=r.bottom<=bounds.top||r.bottom>bounds.bottom-4;
             h.style.left=(i?r.right:r.left-17)+'px';h.style.top=(r.bottom-1)+'px';
         });
@@ -27,16 +28,22 @@
         for(const w of now)if(!sel.marked.has(w))w.classList.add('sel');
         sel.marked=now;place();
     }
-    function start(word,withHandles){
+    function start(word,withHandles,annotating=false){
         closePopup();
         const pane=word.closest('.scrollpane'),words=Array.from(pane.querySelectorAll('.w'));
         const idx=words.indexOf(word);
-        sel={pane,words,a:idx,b:idx,marked:new Set(),handles:withHandles};
+        sel={pane,words,a:idx,b:idx,marked:new Set(),handles:withHandles,annotating};
         mark();
     }
     function finish(){
         if(!sel)return;
-        const picked=Array.from(sel.marked),segments=[...new Set(picked.map(w=>w.closest('.segment')))];
+        const picked=Array.from(sel.marked);
+        if(sel.annotating){
+            if(sel.a!==sel.b&&!canTranslate())toggleWordMarks(picked);
+            clear();
+            return;
+        }
+        const segments=[...new Set(picked.map(w=>w.closest('.segment')))];
         const parts=segments.map(s=>{
             const group=picked.filter(w=>w.closest('.segment')===s),range=document.createRange();
             range.setStartBefore(group[0]);range.setEndAfter(group[group.length-1]);
@@ -71,14 +78,19 @@
         if(!sel||!drag)return;
         const bounds=sel.pane.getBoundingClientRect();
         const dy=drag.y<bounds.top+30?-7:drag.y>bounds.bottom-30?7:0;
-        if(dy){sel.pane.scrollTop+=dy;extend();place();}
+        if(dy&&drag.moved){sel.pane.scrollTop+=dy;extend();place();}
         frame=requestAnimationFrame(scrollFrame);
     }
     function beginDrag(x,y){drag={x,y};frame=requestAnimationFrame(scrollFrame);}
+    function startRange(point){
+        settleWordTap(false);
+        const annotating=!canTranslate();
+        start(point.word,!annotating,annotating);
+        beginDrag(point.x,point.y);
+    }
     document.addEventListener('touchstart',e=>{
-        examTouchStart=null;
         blockClickUntil=0;
-        if(e.touches.length!==1){cancelHold();return;}
+        if(e.touches.length!==1){clear();return;}
         const touch=e.touches[0],h=e.target.closest('.handle');
         if(h&&sel){
             e.preventDefault();transVersion++;popup.hidden=true;
@@ -87,25 +99,33 @@
             beginDrag(touch.clientX,touch.clientY);return;
         }
         const word=e.target.closest('.w');if(!word)return;
-        if(!canTranslate()){examTouchStart=performance.now();return;}
-        cancelHold();tracking={x:touch.clientX,y:touch.clientY};
+        cancelHold();tracking={word,x:touch.clientX,y:touch.clientY};
         const pt=tracking;
-        hold=setTimeout(()=>{start(word,true);beginDrag(pt.x,pt.y);},410);
+        hold=setTimeout(()=>startRange(pt),410);
     },{passive:false});
     document.addEventListener('touchmove',e=>{
         const t=e.touches[0];if(!t)return;
-        if(drag){e.preventDefault();drag.x=t.clientX;drag.y=t.clientY;extend();return;}
-        if(tracking&&Math.hypot(t.clientX-tracking.x,t.clientY-tracking.y)>8){cancelHold();tracking=null;}
+        if(tracking&&!drag){
+            const dx=Math.abs(t.clientX-tracking.x),dy=Math.abs(t.clientY-tracking.y);
+            if(!canTranslate()&&dx>=8&&dx>dy*1.25)startRange(tracking);
+            else if(Math.hypot(dx,dy)>8){cancelHold();tracking=null;}
+        }
+        if(drag){
+            if(e.cancelable)e.preventDefault();
+            drag.moved=true;
+            drag.x=t.clientX;drag.y=t.clientY;extend();
+        }
     },{passive:false});
     document.addEventListener('touchend',e=>{
-        if(examTouchStart!==null){
-            if(performance.now()-examTouchStart>=410&&e.cancelable)e.preventDefault();
-            examTouchStart=null;
-        }
         cancelHold();tracking=null;
-        if(drag){e.preventDefault();cancelAnimationFrame(frame);drag=null;blockClickUntil=performance.now()+350;finish();}
+        if(drag){
+            if(e.cancelable)e.preventDefault();
+            const end=e.changedTouches[0];
+            if(end&&drag.moved){drag.x=end.clientX;drag.y=end.clientY;extend();}
+            cancelAnimationFrame(frame);drag=null;finish();blockClickUntil=performance.now()+350;
+        }
     },{passive:false});
-    document.addEventListener('touchcancel',()=>{examTouchStart=null;if(drag)clear();else cancelHold();});
+    document.addEventListener('touchcancel',clear);
     document.addEventListener('contextmenu',e=>{if(e.target.closest('.scrollpane'))e.preventDefault();});
     document.addEventListener('click',e=>{if(performance.now()<blockClickUntil&&e.target.closest('.scrollpane')){e.stopImmediatePropagation();e.preventDefault();}},true);
     document.addEventListener('scroll',place,true);
