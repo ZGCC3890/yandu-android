@@ -8,6 +8,7 @@ const Vocabulary=(()=>{
     let host, entries=[], scope='all', mode='review', listBank='new', card=null, revealed=false, listPage=0;
     const pageSize=35;
     const seen=new Map();
+    const recentKey='word-review-recent-v1', maxInterval=50;
     let slots=read('word-slots-v1',[]);
     function shuffle(items){
         for(let i=items.length-1;i>0;i--){
@@ -16,17 +17,21 @@ const Vocabulary=(()=>{
         }
         return items;
     }
-    function nextCard(previous){
+    function nextCard(){
         revealed=false;
         let candidates=entries.filter(w=>scope==='all'||w.bank===scope);
         if(!candidates.length){card=null;return;}
+        const history=read(recentKey,[]);
+        const interval=candidates.length>maxInterval?maxInterval:Math.floor(candidates.length/2);
+        const blocked=new Set(history.slice(Math.max(0,history.length-interval)));
+        candidates=candidates.filter(w=>!blocked.has(w.spelling));
         let group=scope;
         if(scope==='all'){
             if(!slots.length)slots=shuffle(Object.entries(weights).flatMap(([k,n])=>Array(n).fill(k)));
             const pools={priority:[],fuzzy:[],known:[]};
             for(const w of candidates)pools[bucket(w.bank)].push(w);
-            // Walk forward when another pending slot can avoid an immediate repeat.
-            let slot=slots.findIndex(k=>pools[k].some(w=>w.id!==previous));
+            // Use an outstanding quota whose bank still has eligible words.
+            let slot=slots.findIndex(k=>pools[k].length);
             if(slot<0)slot=0;
             group=slots.splice(slot,1)[0];
             if(!pools[group].length){
@@ -40,11 +45,10 @@ const Vocabulary=(()=>{
         const key=scope+'/'+group;
         if(!seen.has(key))seen.set(key,new Set());
         const drawn=seen.get(key);
-        const others=candidates.filter(w=>w.id!==previous);
-        const eligible=others.length?others:candidates;
-        let fresh=eligible.filter(w=>!drawn.has(w.id));
-        if(!fresh.length){drawn.clear();fresh=eligible;}
+        let fresh=candidates.filter(w=>!drawn.has(w.id));
+        if(!fresh.length){drawn.clear();fresh=candidates;}
         card=pick(fresh);drawn.add(card.id);
+        save(recentKey,[...history.slice(1-maxInterval),card.spelling]);
     }
     function offer(container,word,meaning){
         const button=document.createElement('button');
@@ -62,7 +66,7 @@ const Vocabulary=(()=>{
         host=element;scope='all';mode='review';listBank='new';listPage=0;
         try{entries=JSON.parse(WordStore.list());}
         catch{host.innerHTML='<h1>单词表复习</h1><p>无法读取本机单词表。</p><button class="action" data-nav="words">重新读取</button>';return;}
-        nextCard(null);render();
+        nextCard();render();
     }
     function filters(){
         const counts={all:entries.length,new:0,forgot:0,fuzzy:0,known:0};
@@ -100,8 +104,7 @@ const Vocabulary=(()=>{
                 entries=entries.filter(w=>w.id!==id);
             }
         }catch{dialog('单词表未能保存','请重新读取后再试。','重新读取',()=>open(host));return;}
-        if(mode==='review')nextCard(id);
-        else if(card?.id===id)card=null;
+        if(mode==='review')nextCard();
         render();
     }
     function click(e){
@@ -111,12 +114,12 @@ const Vocabulary=(()=>{
             if(mode===d.mode)return;
             mode=d.mode;
             if(mode==='list'){listBank=scope==='all'?(card?.bank||'new'):scope;listPage=0;}
-            else if(!card)nextCard(null);
+            else nextCard();
             render();return;
         }
         if(d.bank){
             if(mode==='list'){listBank=d.bank;listPage=0;}
-            else if(scope!==d.bank){scope=d.bank;nextCard(null);}
+            else if(scope!==d.bank){scope=d.bank;nextCard();}
             render();return;
         }
         if(button.id==='reveal'){revealed=true;render();return;}
@@ -127,7 +130,7 @@ const Vocabulary=(()=>{
         }
         if(d.offset){listPage+=Number(d.offset);render();host.scrollTop=0;}
     }
-    function back(){if(mode!=='list')return false;mode='review';if(!card)nextCard(null);render();return true;}
+    function back(){if(mode!=='list')return false;mode='review';nextCard();render();return true;}
     return {open,offer,back};
 })();
 

@@ -55,14 +55,14 @@ public final class Wordbook {
         JSONArray entries = new JSONArray();
         JSONArray meanings = null;
         long previous = -1;
-        try (Cursor rows = db.rawQuery("SELECT w.id,w.english,w.bank,m.meaning FROM words w " +
+        try (Cursor rows = db.rawQuery("SELECT w.id,w.english,w.bank,m.meaning,w.spelling FROM words w " +
                 "JOIN word_meanings m ON m.word_id=w.id ORDER BY w.spelling,m.rowid", null)) {
             while (rows.moveToNext()) {
                 long id = rows.getLong(0);
                 if (id != previous) {
                     previous = id;
                     meanings = new JSONArray();
-                    entries.put(new JSONObject().put("id", id).put("word", rows.getString(1))
+                    entries.put(new JSONObject().put("id", id).put("word", rows.getString(1)).put("spelling", rows.getString(4))
                             .put("bank", rows.getString(2)).put("meanings", meanings));
                 }
                 meanings.put(rows.getString(3));
