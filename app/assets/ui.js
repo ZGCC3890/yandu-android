@@ -252,38 +252,74 @@ async function toggleChinese(){
     finally{if(btn.isConnected)btn.disabled=!canTranslate();}
 }
 function closePopup(){transVersion++;popup.hidden=true;if(window.clearMarks)clearMarks();}
-async function lookup(selected,segments,pane){
+async function showWordEntry(selected, segment, word, payload, oldKey, version){
+    const matches=Array.from(segment.querySelectorAll('.w')).filter(w=>w.textContent.toLowerCase()===selected.toLowerCase());
+    payload.occurrence=Math.max(1,matches.indexOf(word)+1);
+    const key='dictionary-v2:'+JSON.stringify([oldKey,payload.occurrence]);
+    const headline=popup.querySelector('.word-meaning'),body=popup.querySelector('.transbody');
+    let json=Tablet.cached(key),meaning='',contextPos='';
+    if(!json&&matches.length===1){
+        // Older versions cached the contextual translation and dictionary entry separately.
+        meaning=Tablet.cached(oldKey);
+        if(meaning){
+            headline.textContent='在文中的意思是'+meaning;
+            json=Tablet.cached('dictionary-v1:'+JSON.stringify([selected,payload.context,meaning]));
+            payload.previousMeaning=meaning;
+        }
+    }
+    const legacy=Boolean(json&&meaning);
+    if(!json)json=await request(key,payload,false);
+    if(version!==transVersion||!canTranslate())return;
+    const entry=JSON.parse(json);
+    if(!legacy){
+        const contextual=entry.senses[0];
+        meaning=contextual.definitions[0];
+        contextPos=contextual.pos;
+    }
+    headline.textContent='在文中的意思是'+meaning+(contextPos?'（'+contextPos+'）':'');
+    const others=entry.senses.map(group=>({
+        pos:group.pos,definitions:group.definitions.filter(d=>d.trim()!==meaning.trim())
+    })).filter(g=>g.definitions.length);
+    body.innerHTML=`<div class="word-lemma"><span>原形　<b lang="en">${esc(entry.lemma)}</b></span></div>${Vocabulary.sensesHtml(others)}`;
+    Vocabulary.offer(body.querySelector('.word-lemma'),entry,meaning);
+}
+async function lookup(selected,segments,pane,word=null){
     if(!canTranslate())return;
     const version=++transVersion, g=current(), key=prefix(),context=segments.map(s=>s.textContent.trim());
     const ids=segments.map(s=>s.dataset.seg);
+    const single=segments.length===1&&selected.match(tokenPattern)?.[0]===selected&&/\p{L}/u.test(selected);
     popup.hidden=false;popup.className=pane.id==='article'?'right':'';
-    popup.innerHTML=`<div class="popuphead"><small>语境翻译 · DeepSeek</small><button class="xbtn" aria-label="关闭翻译">×</button></div><div class="phrase">${esc(selected)}</div><div class="transbody">正在获取译文…</div>`;
+    const heading=single?'<strong class="word-meaning">正在查词…</strong>':'<small>语境翻译 · DeepSeek</small>';
+    popup.innerHTML=`<div class="popuphead">${heading}<button class="xbtn" aria-label="关闭翻译">×</button></div>${single?'':`<div class="phrase">${esc(selected)}</div>`}<div class="transbody">${single?'正在获取原形和释义…':'正在获取译文…'}</div>`;
+    popup.scrollTop=0;
     popup.querySelector('.xbtn').onclick=closePopup;
-    const run=()=>lookup(selected,segments,pane);
+    const run=()=>lookup(selected,segments,pane,word);
     try{
-        let translated,raw=Tablet.cached(key+'article'), refs=raw?JSON.parse(raw):null;
+        const raw=Tablet.cached(key+'article'), refs=raw?JSON.parse(raw):null;
         const paras=ids.every(id=>/^p\d+$/.test(id));
         const numbers=paras?ids.map(id=>+id.slice(1)):[];
         const norm=s=>s.replace(/[\s\p{P}]/gu,'').toLowerCase();
-        if(paras&&norm(context.join(' '))===norm(selected)){
-            refs=refs||await full();translated=numbers.map(i=>refs[i]).join('\n');
+        let translated;
+        if(!single&&paras&&norm(context.join(' '))===norm(selected)){
+            const paragraphs=refs||await full();
+            translated=numbers.map(i=>paragraphs[i]).join('\n');
         }else{
             const payload={selected,context:context.join('\n')};
             if(refs&&paras)payload.reference=numbers.map(i=>refs[i]).join('\n');
             if(!paras){const q=g.qs.find(q=>ids.some(id=>id.startsWith('q'+q.n)||id.startsWith('o'+q.n)));if(q)payload.question=q.stem;}
-            translated=await request(key+JSON.stringify([ids,selected]),payload,false);
+            const oldKey=key+JSON.stringify([ids,selected]);
+            if(single){await showWordEntry(selected,segments[0],word,payload,oldKey,version);return;}
+            translated=await request(oldKey,payload,false);
         }
-        if(version===transVersion){
-            popup.querySelector('.transbody').textContent=translated;
-            if(selected.match(tokenPattern)?.[0]===selected && /\p{L}/u.test(selected)){
-                Vocabulary.offer(popup,selected,translated,context.join('\n'));
-            }
-        }
+        if(version===transVersion)popup.querySelector('.transbody').textContent=translated;
     }catch(e){if(version!==transVersion)return;
+        const headline=popup.querySelector('.word-meaning');
+        if(headline?.textContent==='正在查词…')headline.textContent=selected;
         popup.querySelector('.transbody').innerHTML=`${esc(e.message)}<br><button class="action">${Tablet.enabled()?'重新获取':'启用翻译'}</button>`;
         popup.querySelector('.action').onclick=()=>Tablet.enabled()?run():setup(run);
     }
 }
+
 app.addEventListener('click',e=>{
     const n=e.target.closest('[data-nav]');if(n){home(n.dataset.nav);return;}
     const y=e.target.closest('[data-year]');if(y){const yr=+y.dataset.year;openPaper(yr,yearly[yr]||0);return;}

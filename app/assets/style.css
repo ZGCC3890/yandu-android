@@ -37,3 +37,10 @@
 @media(max-width:780px){.bankfilters{gap:2px}.bankfilters button{padding:6px 7px}.wordrow{grid-template-columns:1fr}.bookmodes button{padding:6px}.wordactions button{padding:7px 10px}}
 
 .reader .scrollpane{touch-action:manipulation}.w.inkmark{background:#ffea91;box-shadow:inset 0 -1px #c79428}.w.inkmark.sel{background:#cbd9ff}.phead button:disabled{background:#f5f6f8;color:var(--muted);border-color:transparent;cursor:default}#markHint{font-size:12px}
+.word-meaning{font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+.word-meaning+.xbtn{flex:none;align-self:flex-start}
+.word-lemma{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.word-lemma span{color:var(--muted);overflow-wrap:anywhere}
+.word-lemma b{font-family:var(--serif);color:var(--ink)}
+.word-lemma .add-word{flex:none}
+.word-lemma~p{margin:5px 0}

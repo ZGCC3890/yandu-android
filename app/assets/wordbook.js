@@ -50,32 +50,23 @@ const Vocabulary=(()=>{
         card=pick(fresh);drawn.add(card.id);
         save(recentKey,[...history.slice(1-maxInterval),card.spelling]);
     }
-    function offer(container,word,meaning,context){
+    function offer(container,entry,meaning){
         const button=document.createElement('button');
         button.className='add-word';
-        container.querySelector('.xbtn').before(button);
-        const key='dictionary-v1:'+JSON.stringify([word,context,meaning]);
-        const saved=lemma=>{button.disabled=true;button.textContent='已收藏 · '+lemma;};
+        container.append(button);
+        const saved=()=>{button.disabled=true;button.textContent='已收藏 · '+entry.lemma;};
         button.textContent='添加到单词表';
-        const cached=Tablet.cached(key);
-        if(cached){
-            const lemma=JSON.parse(cached).lemma;
-            if(WordStore.containsEntry(lemma,meaning)){saved(lemma);return;}
-        }
-        const add=async()=>{
+        if(WordStore.containsEntry(entry.lemma,meaning)){saved();return;}
+        button.onclick=()=>{
             if(!canTranslate()||!button.isConnected)return;
-            if(!Tablet.enabled()&&!cached){setup(add);return;}
-            button.disabled=true;button.textContent='正在整理词卡…';
             try{
-                const json=await request(key,{selected:word,context,meaning},false);
-                if(!WordStore.addEntry(json,meaning))throw Error('保存失败');
-                saved(JSON.parse(json).lemma);
+                if(!WordStore.addEntry(JSON.stringify(entry),meaning))throw Error('保存失败');
+                saved();
             }catch(e){
-                button.disabled=false;button.textContent='重试添加';
-                if(button.isConnected&&canTranslate())dialog('词卡未能添加',e.message,'知道了',()=>{});
+                button.textContent='重试添加';
+                dialog('词卡未能添加',e.message,'知道了',()=>{});
             }
         };
-        button.onclick=add;
     }
     function open(element){
         host=element;scope='all';mode='review';listBank='new';listPage=0;
@@ -89,8 +80,11 @@ const Vocabulary=(()=>{
         const current=mode==='review'?scope:listBank;
         return `<div class="bankfilters" aria-label="${mode==='review'?'抽词范围':'查看词库'}">${(mode==='review'?['all',...banks]:banks).map(k=>`<button data-bank="${k}" aria-pressed="${k===current}" class="${k===current?'on':''}">${labels[k]} <small>${counts[k]}</small></button>`).join('')}</div>`;
     }
+    function sensesHtml(groups){
+        return groups.map(g=>`<p><b>${esc(g.pos)}</b>　${g.definitions.map(esc).join('；')}</p>`).join('');
+    }
     function meanings(w){
-        const senses=w.senses.map(g=>`<p><b>${esc(g.pos)}</b>　${g.definitions.map(esc).join('；')}</p>`).join('');
+        const senses=sensesHtml(w.senses);
         return senses+w.meanings.map(s=>`<p>${senses?'文中义　':''}${esc(s)}</p>`).join('');
     }
     function review(){
@@ -149,6 +143,6 @@ const Vocabulary=(()=>{
         if(d.offset){listPage+=Number(d.offset);render();host.scrollTop=0;}
     }
     function back(){if(mode!=='list')return false;mode='review';nextCard();render();return true;}
-    return {open,offer,back};
+    return {open,offer,back,sensesHtml};
 })();
 

@@ -49,7 +49,7 @@
             range.setStartBefore(group[0]);range.setEndAfter(group[group.length-1]);
             return range.toString();
         });
-        lookup(parts.join('\n'),segments,sel.pane);
+        lookup(parts.join('\n'),segments,sel.pane,picked.length===1?picked[0]:null);
     }
     window.clearMarks=clear;
     window.singleWord=word=>{start(word,false);finish();};
