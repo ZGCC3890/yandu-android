@@ -177,21 +177,40 @@ const Vocabulary=(()=>{
         const tag=shortPos(pos||(labeled?prefix[1]:''));
         return {meaning,pos:tag,label:tag?tag+' '+meaning:meaning};
     }
-    function sensesHtml(groups,excluded=[]){
+    function definitionsByPos(groups){
         const byPos=new Map();
         for(const g of groups){
             const pos=shortPos(g.pos);
             if(!byPos.has(pos))byPos.set(pos,new Set());
-            for(const d of g.definitions)if(!excluded.some(x=>x.pos===pos&&x.meaning===d))byPos.get(pos).add(d);
+            for(const d of g.definitions)byPos.get(pos).add(d.trim());
         }
+        return byPos;
+    }
+    function sensesHtml(groups,excluded=[]){
+        const byPos=definitionsByPos(groups);
+        for(const gloss of excluded)byPos.get(gloss.pos)?.delete(gloss.meaning);
         return [...byPos].filter(([,defs])=>defs.size).map(([pos,defs])=>
             `<p><b>${esc(pos)}</b> ${[...defs].map(esc).join('；')}</p>`).join('');
     }
     function meanings(w){
-        const glosses=w.meanings.map((m,i)=>contextGloss(m,w.positions[i]));
-        const context=glosses.map(g=>`<p>${esc(g.label)}</p>`).join('');
-        if(!w.senses.length)return context;
-        return context+`<p>原形　<span lang="en">${esc(w.word)}</span></p>`+sensesHtml(w.senses,glosses);
+        const definitions=definitionsByPos(w.senses),highlighted=new Map();
+        w.meanings.forEach((text,i)=>{
+            let {pos,meaning}=contextGloss(text.trim(),w.positions[i]);
+            if(!pos){
+                // Older cards may have no part of speech. Use a dictionary match only when it is unique.
+                const matches=[...definitions].filter(([,defs])=>defs.has(meaning));
+                if(matches.length===1)pos=matches[0][0];
+            }
+            if(!definitions.has(pos))definitions.set(pos,new Set());
+            if(!highlighted.has(pos))highlighted.set(pos,new Set());
+            highlighted.get(pos).add(meaning);
+        });
+        return [...definitions].map(([pos,defs])=>{
+            const first=highlighted.get(pos)||new Set();
+            const items=Array.from(first,d=>`<strong>${esc(d)}</strong>`);
+            for(const d of defs)if(!first.has(d))items.push(esc(d));
+            return `<p>${pos?esc(pos)+' ':''}${items.join('；')}</p>`;
+        }).join('');
     }
     function review(){
         if(!card)return `<div class="wordempty"><h2>${entries.length?'这个词库暂时没有单词':'单词表还是空的'}</h2><p>${entries.length?'可以切换到其他词库继续复习。':'在真题中点一个英文单词，看到中文释义后点「添加到单词表」。'}</p><button class="action" ${entries.length?'data-bank="all"':'data-nav="archive"'}>${entries.length?'从全词库抽取':'打开年份目录'}</button></div>`;
