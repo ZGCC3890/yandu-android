@@ -1,8 +1,6 @@
 package online.zgcc.yandu;
 
-import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.app.ProgressDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -54,8 +52,7 @@ final class UpdateDownload {
     private final ExecutorService worker;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = this::refresh;
-    private ProgressDialog progress;
-    private AlertDialog prompt;
+    private UpdatePanel progress, prompt;
     private boolean visible, verifying;
 
     UpdateDownload(Reader owner, ReleaseUpdates updates, ExecutorService worker, String installed) {
@@ -100,9 +97,21 @@ final class UpdateDownload {
     private void fail(String message) {
         discard();
         updates.setMessage(message);
-        if (visible) prompt = new AlertDialog.Builder(owner).setTitle("更新未完成")
-                .setMessage(message).setNegativeButton("关闭", null)
-                .setPositiveButton("重新检查", (d,w) -> updates.checkNow()).show();
+        if (visible) {
+            prompt = new UpdatePanel(owner,"更新未完成",message)
+                    .action("关闭",false,null).action("重新检查",true,updates::checkNow);
+            prompt.show();
+        }
+    }
+
+    private void showProgress(long bytes,long size,boolean checking){
+        if(progress==null){
+            progress=new UpdatePanel(owner,"下载研读 "+prefs.getString("tag",""),"正在从 GitHub 下载安装包。")
+                    .action("取消下载",false,()->{discard();updates.setMessage("已取消下载。");});
+            progress.setCancelable(false);
+            progress.progress(bytes,size,checking);
+            progress.show();
+        }else progress.progress(bytes,size,checking);
     }
 
     void refresh() {
@@ -114,37 +123,29 @@ final class UpdateDownload {
                 fail("下载失败，请检查网络和剩余存储空间后重试。"); return;
             }
             if (c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL) {
-                hideProgress();
                 Uri uri = manager.getUriForDownloadedFile(current);
                 if (uri == null) { fail("下载文件已失效，请重试。"); return; }
                 verifying = true;
                 updates.setMessage("正在校验安装包…");
                 String tag = prefs.getString("tag", ""), digest = prefs.getString("digest", "");
                 long size = prefs.getLong("size", 0);
+                showProgress(size,size,true);
                 worker.execute(() -> {
                     boolean ok = verify(uri, tag, digest, size);
                     owner.runOnUiThread(() -> {
                         verifying = false;
-                        if (owner.isDestroyed() || !visible || current != id()) return;
+                        if (owner.isDestroyed() || !visible) return;
+                        if (current != id()) {refresh();return;}
+                        hideProgress();
                         if (ok) offerInstall(uri, tag); else fail("安装包校验失败，请重新下载。");
                     });
                 });
                 return;
             }
-            if (progress == null) {
-                progress = new ProgressDialog(owner);
-                progress.setTitle("正在下载研读 " + prefs.getString("tag",""));
-                progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-                progress.setMax(100);
-                progress.setCancelable(false);
-                progress.setButton(ProgressDialog.BUTTON_NEGATIVE, "取消下载", (d,w) -> {
-                    discard(); updates.setMessage("已取消下载。");
-                });
-                progress.show();
-            }
             long bytes = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
-            progress.setProgress((int)Math.min(100, bytes * 100 / prefs.getLong("size", 1)));
-            updates.setMessage("正在下载更新 " + progress.getProgress() + "%");
+            long size = prefs.getLong("size",1);
+            showProgress(bytes,size,false);
+            updates.setMessage("正在下载更新 " + (int)Math.min(100,Math.max(0,bytes)*100d/size) + "%");
             handler.postDelayed(poll, 600);
         } catch (RuntimeException e) { fail("读取下载任务失败，请重试。"); }
     }
@@ -181,9 +182,8 @@ final class UpdateDownload {
 
     private void offerInstall(Uri uri, String tag) {
         updates.setMessage(tag + " 已下载，安装包校验通过。");
-        prompt = new AlertDialog.Builder(owner).setTitle("安装研读 " + tag + "？")
-                .setMessage("安装包已就绪，点击安装后由安卓系统确认更新。")
-                .setNegativeButton("稍后", null).setPositiveButton("安装", (dialog, which) -> {
+        prompt = new UpdatePanel(owner,"安装研读 " + tag + "？","安装包和签名已通过校验。点击安装后，在安卓系统中确认更新。")
+                .action("稍后",false,null).action("安装",true,() -> {
                     try {
                         if (!owner.getPackageManager().canRequestPackageInstalls()) {
                             owner.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -194,6 +194,7 @@ final class UpdateDownload {
                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                         }
                     } catch (RuntimeException e) { updates.setMessage("无法打开系统安装界面，请检查设备的应用安装设置。"); }
-                }).show();
+                });
+        prompt.show();
     }
 }

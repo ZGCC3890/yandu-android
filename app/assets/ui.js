@@ -224,7 +224,7 @@ function dialog(title,desc,ok,fn,input=false){
 function setup(after){
     dialog('启用语境翻译','输入你自己的 DeepSeek API Key。密钥由本机 Android 密钥库加密保护，翻译请求直接发送至 DeepSeek。','启用',()=>{
         const value=$('#access').value.trim();
-        if(Tablet.activate(value)){closeDialog();if(after)after();}
+        if(Tablet.activate(value)){closeDialog();if(after)after();Vocabulary.upgrade();}
         else{const e=$('#accessError');e.hidden=false;e.textContent='请检查 API Key 的格式后重试。';}
     },true);
 }
@@ -232,6 +232,9 @@ const active=new Map(), callbacks=new Map();let sequence=0;
 window.translationResult=(id,result,error)=>{const cb=callbacks.get(id);if(!cb)return;callbacks.delete(id);error?cb.reject(new Error(error)):cb.resolve(result);};
 function request(key,src,isFull){
     if(!canTranslate())return Promise.reject(new Error('本次交卷后可翻译。'));
+    return cachedRequest(key,src,isFull);
+}
+function cachedRequest(key,src,isFull){
     const saved=Tablet.cached(key);if(saved)return Promise.resolve(saved);
     if(active.has(key))return active.get(key);
     if(!Tablet.enabled())return Promise.reject(new Error('请先输入 API Key。'));
@@ -255,33 +258,37 @@ function closePopup(){transVersion++;popup.hidden=true;if(window.clearMarks)clea
 async function showWordEntry(selected, segment, word, payload, oldKey, version){
     const matches=Array.from(segment.querySelectorAll('.w')).filter(w=>w.textContent.toLowerCase()===selected.toLowerCase());
     payload.occurrence=Math.max(1,matches.indexOf(word)+1);
-    const key='dictionary-v2:'+JSON.stringify([oldKey,payload.occurrence]);
+    const location=JSON.stringify([oldKey,payload.occurrence]),key='dictionary-v3:'+location;
     const headline=popup.querySelector('.word-meaning'),body=popup.querySelector('.transbody');
-    let json=Tablet.cached(key),meaning='',contextPos='';
-    if(!json&&matches.length===1){
-        // Older versions cached the contextual translation and dictionary entry separately.
-        meaning=Tablet.cached(oldKey);
-        if(meaning){
-            headline.textContent='在文中的意思是'+meaning;
-            json=Tablet.cached('dictionary-v1:'+JSON.stringify([selected,payload.context,meaning]));
-            payload.previousMeaning=meaning;
+    function display(entry,meaning,pos){
+        const gloss=Vocabulary.contextGloss(meaning,pos);
+        headline.textContent=gloss.label;
+        body.innerHTML=`<div class="word-lemma"><span>原形　<b lang="en">${esc(entry.lemma)}</b></span></div>${Vocabulary.sensesHtml(entry.senses,[gloss])}`;
+        Vocabulary.offer(body.querySelector('.word-lemma'),entry,meaning);
+    }
+    let previous=false;
+    if(!Tablet.cached(key)){
+        const oldEntry=Tablet.cached('dictionary-v2:'+location);
+        if(oldEntry){
+            const entry=JSON.parse(oldEntry),first=entry.senses[0];
+            display(entry,first.definitions[0],first.pos);previous=true;
+        }else if(matches.length===1){
+            const meaning=Tablet.cached(oldKey);
+            if(meaning){
+                payload.previousMeaning=meaning;
+                headline.textContent=Vocabulary.contextGloss(meaning).label;
+                const json=Tablet.cached('dictionary-v1:'+JSON.stringify([selected,payload.context,meaning]));
+                if(json){
+                    const entry=JSON.parse(json),group=entry.senses.find(g=>g.definitions.includes(meaning));
+                    display(entry,meaning,group?.pos);previous=true;
+                }
+            }
         }
     }
-    const legacy=Boolean(json&&meaning);
-    if(!json)json=await request(key,payload,false);
-    if(version!==transVersion||!canTranslate())return;
-    const entry=JSON.parse(json);
-    if(!legacy){
-        const contextual=entry.senses[0];
-        meaning=contextual.definitions[0];
-        contextPos=contextual.pos;
-    }
-    headline.textContent='在文中的意思是'+meaning+(contextPos?'（'+contextPos+'）':'');
-    const others=entry.senses.map(group=>({
-        pos:group.pos,definitions:group.definitions.filter(d=>d.trim()!==meaning.trim())
-    })).filter(g=>g.definitions.length);
-    body.innerHTML=`<div class="word-lemma"><span>原形　<b lang="en">${esc(entry.lemma)}</b></span></div>${Vocabulary.sensesHtml(others)}`;
-    Vocabulary.offer(body.querySelector('.word-lemma'),entry,meaning);
+    let entry;
+    try{entry=JSON.parse(await request(key,payload,false));}
+    catch(e){if(previous)return;throw e;}
+    if(version===transVersion&&canTranslate())display(entry,entry.contextMeaning,entry.contextPos);
 }
 async function lookup(selected,segments,pane,word=null){
     if(!canTranslate())return;

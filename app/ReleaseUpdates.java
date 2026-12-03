@@ -1,6 +1,6 @@
 package online.zgcc.yandu;
 
-import android.app.AlertDialog;
+import android.text.format.Formatter;
 import android.webkit.JavascriptInterface;
 import org.json.JSONObject;
 import java.io.InputStream;
@@ -20,7 +20,7 @@ public final class ReleaseUpdates {
     private volatile String message = "等待检查更新。";
     private int generation;
     private boolean visible;
-    private AlertDialog updatePrompt;
+    private UpdatePanel updatePrompt;
 
     ReleaseUpdates(Reader owner, String installed) {
         this.owner = owner;
@@ -117,9 +117,9 @@ public final class ReleaseUpdates {
 
     private void showRelease(UpdateDownload.Asset asset) {
         if (updatePrompt != null && updatePrompt.isShowing()) return;
-        updatePrompt = new AlertDialog.Builder(owner).setTitle("研读有新版本 " + asset.tag)
-            .setMessage("当前版本为 " + installed + "。下载后可直接安装更新。")
-            .setNegativeButton("稍后", null)
-            .setPositiveButton("下载更新", (dialog, which) -> download.start(asset)).show();
+        updatePrompt = new UpdatePanel(owner,"研读有新版本 "+asset.tag,
+                "当前 v"+installed+"　→　"+asset.tag+"\n安装包 "+Formatter.formatShortFileSize(owner,asset.size))
+                .action("稍后",false,null).action("下载更新",true,()->download.start(asset));
+        updatePrompt.show();
     }
 }

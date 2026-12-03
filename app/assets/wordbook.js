@@ -8,7 +8,8 @@ const Vocabulary=(()=>{
     let host, entries=[], scope='all', mode='review', listBank='new', card=null, revealed=false, listPage=0;
     const pageSize=35;
     const seen=new Map();
-    const recentKey='word-review-recent-v1', maxInterval=30;
+    const recentKey='word-review-recent-v2', maxInterval=30;
+    let aliases={}, upgrading=false, pendingCount=0, upgradeError='';
     let slots=read('word-slots-v1',[]);
     function shuffle(items){
         for(let i=items.length-1;i>0;i--){
@@ -21,10 +22,17 @@ const Vocabulary=(()=>{
         revealed=false;
         let candidates=entries.filter(w=>scope==='all'||w.bank===scope);
         if(!candidates.length){card=null;return;}
-        const history=read(recentKey,[]);
+        const history=read(recentKey,null)??read('word-review-recent-v1',[]).map(legacy=>({legacy}));
         const interval=candidates.length>maxInterval?maxInterval:Math.floor(candidates.length/2);
-        const blocked=new Set(history.slice(Math.max(0,history.length-interval)));
-        candidates=candidates.filter(w=>!blocked.has(w.spelling));
+        const recent=history.slice(Math.max(0,history.length-interval));
+        const pool=candidates;
+        // A historical spelling can split into two headwords. Relax the oldest draw only if every card is blocked.
+        while(recent.length){
+            const blocked=new Set(recent.flatMap(h=>typeof h==='string'?[h]:[h.legacy,...(Object.hasOwn(aliases,h.legacy)?aliases[h.legacy]:[])]));
+            candidates=pool.filter(w=>!blocked.has(w.spelling));
+            if(candidates.length)break;
+            recent.shift();candidates=pool;
+        }
         let group=scope;
         if(scope==='all'){
             if(!slots.length)slots=shuffle(Object.entries(weights).flatMap(([k,n])=>Array(n).fill(k)));
@@ -48,7 +56,7 @@ const Vocabulary=(()=>{
         let fresh=candidates.filter(w=>!drawn.has(w.id));
         if(!fresh.length){drawn.clear();fresh=candidates;}
         card=pick(fresh);drawn.add(card.id);
-        save(recentKey,[...history.slice(1-maxInterval),card.spelling]);
+        save(recentKey,[...history.slice(1-maxInterval),card.positions.some(p=>!p)?{legacy:card.spelling}:card.spelling]);
     }
     function offer(container,entry,meaning){
         const button=document.createElement('button');
@@ -70,9 +78,75 @@ const Vocabulary=(()=>{
     }
     function open(element){
         host=element;scope='all';mode='review';listBank='new';listPage=0;
+        aliases=JSON.parse(WordStore.reviewAliases());
         try{entries=JSON.parse(WordStore.list());}
         catch{host.innerHTML='<h1>单词表复习</h1><p>无法读取本机单词表。</p><button class="action" data-nav="words">重新读取</button>';return;}
-        nextCard();render();
+        nextCard();render();upgrade();
+    }
+    function upgradeStatus(){
+        const element=host?.querySelector('.upgrade-status');
+        if(!element)return;
+        element.hidden=!pendingCount;
+        if(!pendingCount)return;
+        element.textContent=(upgradeError||'正在补全旧词卡')+' · 剩余 '+pendingCount+' 条文中义 ';
+        if(upgradeError){
+            const button=document.createElement('button');
+            button.className='action';button.textContent=Tablet.enabled()?'继续补全':'输入 API Key';
+            button.onclick=()=>Tablet.enabled()?upgrade():setup(upgrade);
+            element.append(button);
+        }
+    }
+    async function oldDictionary(item){
+        const payload={selected:item.word,previousMeaning:item.meaning};
+        for(const key of JSON.parse(WordStore.sourceLookups(item.meaning))){
+            const match=/^paper-v1:(\d+)-(\d+):(\[.*\])$/.exec(key);
+            if(!match)continue;
+            const [ids,selected]=JSON.parse(match[3]);
+            const paper=PAPERS[match[1]]?.[match[2]];
+            if(!paper||ids.length!==1||selected.toLowerCase()!==item.word.toLowerCase())continue;
+            const id=ids[0],q=paper.qs.find(q=>id==='q'+q.n||id.startsWith('o'+q.n));
+            const context=q?(id[0]==='q'?q.stem:q.choices[ABC.indexOf(id.slice(-1))]):paper.paras[Number(id.slice(1))];
+            if(!context)continue;
+            const matches=[...context.matchAll(tokenPattern)].filter(m=>m[0].toLowerCase()===selected.toLowerCase());
+            if(matches.length===1){
+                const cached=Tablet.cached('dictionary-v3:'+JSON.stringify([key,1]));
+                if(cached)return cached;
+                // Share the request and cache with a lookup in this exact paper.
+                payload.selected=selected;payload.context=context;payload.occurrence=1;
+                if(q)payload.question=q.stem;
+                return cachedRequest('dictionary-v3:'+JSON.stringify([key,1]),payload,false);
+            }
+            if(!payload.context){payload.context=context;if(q)payload.question=q.stem;}
+        }
+        const key='dictionary-v3:legacy:'+JSON.stringify([item.word,item.meaning,payload.context||'']);
+        return cachedRequest(key,payload,false);
+    }
+    function refreshUpgradedCard(sourceId,targetId){
+        if(!host?.isConnected)return;
+        entries=JSON.parse(WordStore.list());aliases=JSON.parse(WordStore.reviewAliases());
+        const visible=card&&entries.find(w=>w.id===(card.id===sourceId&&targetId?targetId:card.id));
+        if(mode==='review'&&(!visible||(scope!=='all'&&visible.bank!==scope)))nextCard();
+        else card=visible;
+        render();
+    }
+    async function upgrade(){
+        if(upgrading||document.hidden)return;
+        upgrading=true;upgradeError='';
+        try{
+            const pending=JSON.parse(WordStore.pendingUpgrades());
+            pendingCount=pending.length;upgradeStatus();
+            for(const item of pending){
+                if(document.hidden)break;
+                try{
+                    const json=await oldDictionary(item);
+                    const target=WordStore.upgradeMeaning(item.id,item.meaning,json);
+                    pendingCount--;refreshUpgradedCard(item.id,target);
+                }catch(e){
+                    upgradeError=e.message||'旧词卡补全暂停';
+                    if(!upgradeError.includes('译文不完整'))break;
+                }
+            }
+        }finally{upgrading=false;upgradeStatus();}
     }
     function filters(){
         const counts={all:entries.length,new:0,forgot:0,fuzzy:0,known:0};
@@ -80,12 +154,44 @@ const Vocabulary=(()=>{
         const current=mode==='review'?scope:listBank;
         return `<div class="bankfilters" aria-label="${mode==='review'?'抽词范围':'查看词库'}">${(mode==='review'?['all',...banks]:banks).map(k=>`<button data-bank="${k}" aria-pressed="${k===current}" class="${k===current?'on':''}">${labels[k]} <small>${counts[k]}</small></button>`).join('')}</div>`;
     }
-    function sensesHtml(groups){
-        return groups.map(g=>`<p><b>${esc(g.pos)}</b>　${g.definitions.map(esc).join('；')}</p>`).join('');
+    const posLabels={
+        n:'n.',noun:'n.',名词:'n.',可数名词:'n.',不可数名词:'n.',专有名词:'n.',
+        v:'v.',vt:'v.',vi:'v.',verb:'v.',动词:'v.',及物动词:'v.',不及物动词:'v.',
+        adj:'adj.',adjective:'adj.',形容词:'adj.',adv:'adv.',adverb:'adv.',副词:'adv.',
+        pron:'pron.',pronoun:'pron.',代词:'pron.',prep:'prep.',preposition:'prep.',介词:'prep.',
+        conj:'conj.',conjunction:'conj.',连词:'conj.',det:'det.',determiner:'det.',限定词:'det.',
+        art:'art.',article:'art.',冠词:'art.',aux:'aux.',auxiliary:'aux.',助动词:'aux.',
+        mod:'mod.',modal:'mod.',情态动词:'mod.',num:'num.',numeral:'num.',数词:'num.',
+        int:'int.',interj:'int.',interjection:'int.',感叹词:'int.',叹词:'int.',
+        part:'part.',particle:'part.',小品词:'part.',助词:'part.',
+        abbr:'abbr.',缩写:'abbr.',pref:'pref.',前缀:'pref.',suff:'suff.',后缀:'suff.'
+    };
+    function shortPos(pos=''){
+        const key=pos.toLowerCase().split(/[（(]/)[0].replace(/[.\s]/g,'');
+        return Object.hasOwn(posLabels,key)?posLabels[key]:pos;
+    }
+    function contextGloss(text,pos=''){
+        const prefix=/^([a-z]+\.|[\u4e00-\u9fff]{1,6}词)[\s：:，,、；;]+/i.exec(text);
+        const labeled=prefix&&Object.hasOwn(posLabels,prefix[1].toLowerCase().replace('.',''));
+        const meaning=labeled?text.slice(prefix[0].length):text;
+        const tag=shortPos(pos||(labeled?prefix[1]:''));
+        return {meaning,pos:tag,label:tag?tag+' '+meaning:meaning};
+    }
+    function sensesHtml(groups,excluded=[]){
+        const byPos=new Map();
+        for(const g of groups){
+            const pos=shortPos(g.pos);
+            if(!byPos.has(pos))byPos.set(pos,new Set());
+            for(const d of g.definitions)if(!excluded.some(x=>x.pos===pos&&x.meaning===d))byPos.get(pos).add(d);
+        }
+        return [...byPos].filter(([,defs])=>defs.size).map(([pos,defs])=>
+            `<p><b>${esc(pos)}</b> ${[...defs].map(esc).join('；')}</p>`).join('');
     }
     function meanings(w){
-        const senses=sensesHtml(w.senses);
-        return senses+w.meanings.map(s=>`<p>${senses?'文中义　':''}${esc(s)}</p>`).join('');
+        const glosses=w.meanings.map((m,i)=>contextGloss(m,w.positions[i]));
+        const context=glosses.map(g=>`<p>${esc(g.label)}</p>`).join('');
+        if(!w.senses.length)return context;
+        return context+`<p>原形　<span lang="en">${esc(w.word)}</span></p>`+sensesHtml(w.senses,glosses);
     }
     function review(){
         if(!card)return `<div class="wordempty"><h2>${entries.length?'这个词库暂时没有单词':'单词表还是空的'}</h2><p>${entries.length?'可以切换到其他词库继续复习。':'在真题中点一个英文单词，看到中文释义后点「添加到单词表」。'}</p><button class="action" ${entries.length?'data-bank="all"':'data-nav="archive"'}>${entries.length?'从全词库抽取':'打开年份目录'}</button></div>`;
@@ -100,7 +206,8 @@ const Vocabulary=(()=>{
     }
     function render(){
         const listMode=mode==='list';
-        host.innerHTML=`<div class="heading"><h1>单词表复习</h1><div class="bookmodes"><button data-mode="review" aria-pressed="${!listMode}">抽词复习</button><button data-mode="list" aria-pressed="${listMode}">词库列表</button></div></div>${filters()}${listMode?list():review()}`;
+        host.innerHTML=`<div class="heading"><h1>单词表复习</h1><div class="bookmodes"><button data-mode="review" aria-pressed="${!listMode}">抽词复习</button><button data-mode="list" aria-pressed="${listMode}">词库列表</button></div></div><p class="upgrade-status muted" hidden></p>${filters()}${listMode?list():review()}`;
+        upgradeStatus();
         host.onclick=click;
         host.onchange=e=>{if(e.target.matches('select[data-move]')&&e.target.value)change(+e.target.dataset.move,e.target.value);};
     }
@@ -143,6 +250,9 @@ const Vocabulary=(()=>{
         if(d.offset){listPage+=Number(d.offset);render();host.scrollTop=0;}
     }
     function back(){if(mode!=='list')return false;mode='review';nextCard();render();return true;}
-    return {open,offer,back,sensesHtml};
+    return {open,offer,back,sensesHtml,contextGloss,upgrade};
 })();
+window.addEventListener('load',Vocabulary.upgrade);
+window.addEventListener('online',Vocabulary.upgrade);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)Vocabulary.upgrade();});
 
