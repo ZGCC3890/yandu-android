@@ -276,7 +276,7 @@ async function lookup(selected,segments,pane){
         if(version===transVersion){
             popup.querySelector('.transbody').textContent=translated;
             if(selected.match(tokenPattern)?.[0]===selected && /\p{L}/u.test(selected)){
-                Vocabulary.offer(popup,selected,translated);
+                Vocabulary.offer(popup,selected,translated,context.join('\n'));
             }
         }
     }catch(e){if(version!==transVersion)return;

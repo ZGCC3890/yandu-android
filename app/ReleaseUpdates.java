@@ -1,11 +1,7 @@
 package online.zgcc.yandu;
 
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
-import android.net.Uri;
 import android.webkit.JavascriptInterface;
-import android.widget.Toast;
 import org.json.JSONObject;
 import java.io.InputStream;
 import java.math.BigInteger;
@@ -19,6 +15,7 @@ public final class ReleaseUpdates {
     private static final String REPO = "ZGCC3890/yandu-android";
     private final Reader owner;
     private final String installed;
+    private final UpdateDownload download;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile String message = "等待检查更新。";
     private int generation;
@@ -28,15 +25,18 @@ public final class ReleaseUpdates {
     ReleaseUpdates(Reader owner, String installed) {
         this.owner = owner;
         this.installed = installed;
+        download = new UpdateDownload(owner, this, worker, installed);
     }
 
     void foreground() {
         visible = true;
+        download.foreground();
         check();
     }
 
     void background() {
         visible = false;
+        download.background();
         generation++;
         if (updatePrompt != null) updatePrompt.dismiss();
     }
@@ -46,18 +46,19 @@ public final class ReleaseUpdates {
     @JavascriptInterface public String status() { return "当前版本 " + installed + " · " + message; }
     @JavascriptInterface public void checkNow() { owner.runOnUiThread(this::check); }
 
-    private void setMessage(String text) {
+    void setMessage(String text) {
         message = text;
         owner.refreshUpdateStatus();
     }
 
     private void check() {
         if (!visible || owner.isFinishing()) return;
+        if (download.pending()) { download.refresh(); return; }
         final int request = ++generation;
         setMessage("正在查询 GitHub…");
         worker.execute(() -> {
             String status;
-            String newer = null;
+            UpdateDownload.Asset newer = null;
             HttpsURLConnection connection = null;
             try {
                 connection = (HttpsURLConnection)new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
@@ -74,8 +75,8 @@ public final class ReleaseUpdates {
                         String tag = release.getString("tag_name");
                         if (release.getBoolean("draft") || release.getBoolean("prerelease"))
                             throw new IllegalArgumentException("Expected a stable release");
-                        if (compareVersions(tag, installed) > 0) newer = tag;
-                        status = newer == null ? "已是最新正式版。" : "可更新至 " + newer + "。";
+                        if (compareVersions(tag, installed) > 0) newer = UpdateDownload.Asset.fromRelease(release, tag, REPO);
+                        status = newer == null ? "已是最新正式版。" : "可更新至 " + newer.tag + "。";
                     }
                 } else if (code == 429 || (code == 403 && "0".equals(connection.getHeaderField("X-RateLimit-Remaining")))) {
                     status = "GitHub 请求次数已达上限，请稍后再试。";
@@ -89,11 +90,12 @@ public final class ReleaseUpdates {
             } finally {
                 if (connection != null) connection.disconnect();
             }
-            final String result = status, tag = newer;
+            final String result = status;
+            final UpdateDownload.Asset asset = newer;
             owner.runOnUiThread(() -> {
                 if (!visible || request != generation || owner.isDestroyed() || owner.isFinishing()) return;
                 setMessage(result);
-                if (tag != null) showRelease(tag);
+                if (asset != null && !download.pending()) showRelease(asset);
             });
         });
     }
@@ -113,20 +115,11 @@ public final class ReleaseUpdates {
         return 0;
     }
 
-    private void showRelease(String tag) {
+    private void showRelease(UpdateDownload.Asset asset) {
         if (updatePrompt != null && updatePrompt.isShowing()) return;
-        updatePrompt = new AlertDialog.Builder(owner).setTitle("研读有新版本 " + tag)
-            .setMessage("当前版本为 " + installed + "。可前往 GitHub 下载新版 APK 并覆盖安装。")
+        updatePrompt = new AlertDialog.Builder(owner).setTitle("研读有新版本 " + asset.tag)
+            .setMessage("当前版本为 " + installed + "。下载后可直接安装更新。")
             .setNegativeButton("稍后", null)
-            .setPositiveButton("去 GitHub 下载", (dialog, which) ->
-                openUrl("https://github.com/" + REPO + "/releases/tag/" + Uri.encode(tag))).show();
-    }
-
-    private void openUrl(String url) {
-        try {
-            owner.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (ActivityNotFoundException error) {
-            Toast.makeText(owner, "未找到可打开 GitHub 的浏览器", Toast.LENGTH_LONG).show();
-        }
+            .setPositiveButton("下载更新", (dialog, which) -> download.start(asset)).show();
     }
 }

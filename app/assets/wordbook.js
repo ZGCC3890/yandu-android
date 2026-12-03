@@ -8,7 +8,7 @@ const Vocabulary=(()=>{
     let host, entries=[], scope='all', mode='review', listBank='new', card=null, revealed=false, listPage=0;
     const pageSize=35;
     const seen=new Map();
-    const recentKey='word-review-recent-v1', maxInterval=50;
+    const recentKey='word-review-recent-v1', maxInterval=30;
     let slots=read('word-slots-v1',[]);
     function shuffle(items){
         for(let i=items.length-1;i>0;i--){
@@ -50,17 +50,32 @@ const Vocabulary=(()=>{
         card=pick(fresh);drawn.add(card.id);
         save(recentKey,[...history.slice(1-maxInterval),card.spelling]);
     }
-    function offer(container,word,meaning){
+    function offer(container,word,meaning,context){
         const button=document.createElement('button');
         button.className='add-word';
         container.querySelector('.xbtn').before(button);
-        const saved=()=>{button.disabled=true;button.textContent='已添加到单词表';};
+        const key='dictionary-v1:'+JSON.stringify([word,context,meaning]);
+        const saved=lemma=>{button.disabled=true;button.textContent='已收藏 · '+lemma;};
         button.textContent='添加到单词表';
-        try{if(WordStore.contains(word,meaning)){saved();return;}}catch{}
-        button.onclick=()=>{
-            try{if(!WordStore.add(word,meaning))throw Error();saved();}
-            catch{button.textContent='保存失败，点此重试';}
+        const cached=Tablet.cached(key);
+        if(cached){
+            const lemma=JSON.parse(cached).lemma;
+            if(WordStore.containsEntry(lemma,meaning)){saved(lemma);return;}
+        }
+        const add=async()=>{
+            if(!canTranslate()||!button.isConnected)return;
+            if(!Tablet.enabled()&&!cached){setup(add);return;}
+            button.disabled=true;button.textContent='正在整理词卡…';
+            try{
+                const json=await request(key,{selected:word,context,meaning},false);
+                if(!WordStore.addEntry(json,meaning))throw Error('保存失败');
+                saved(JSON.parse(json).lemma);
+            }catch(e){
+                button.disabled=false;button.textContent='重试添加';
+                if(button.isConnected&&canTranslate())dialog('词卡未能添加',e.message,'知道了',()=>{});
+            }
         };
+        button.onclick=add;
     }
     function open(element){
         host=element;scope='all';mode='review';listBank='new';listPage=0;
@@ -74,7 +89,10 @@ const Vocabulary=(()=>{
         const current=mode==='review'?scope:listBank;
         return `<div class="bankfilters" aria-label="${mode==='review'?'抽词范围':'查看词库'}">${(mode==='review'?['all',...banks]:banks).map(k=>`<button data-bank="${k}" aria-pressed="${k===current}" class="${k===current?'on':''}">${labels[k]} <small>${counts[k]}</small></button>`).join('')}</div>`;
     }
-    function meanings(w){return w.meanings.map(s=>`<p>${esc(s)}</p>`).join('');}
+    function meanings(w){
+        const senses=w.senses.map(g=>`<p><b>${esc(g.pos)}</b>　${g.definitions.map(esc).join('；')}</p>`).join('');
+        return senses+w.meanings.map(s=>`<p>${senses?'文中义　':''}${esc(s)}</p>`).join('');
+    }
     function review(){
         if(!card)return `<div class="wordempty"><h2>${entries.length?'这个词库暂时没有单词':'单词表还是空的'}</h2><p>${entries.length?'可以切换到其他词库继续复习。':'在真题中点一个英文单词，看到中文释义后点「添加到单词表」。'}</p><button class="action" ${entries.length?'data-bank="all"':'data-nav="archive"'}>${entries.length?'从全词库抽取':'打开年份目录'}</button></div>`;
         return `<article class="wordcard enter" data-word-id="${card.id}"><div class="wordorigin"><i></i>${labels[card.bank]}</div><div class="wordface"><h2 lang="en">${esc(card.word)}</h2>${revealed?`<div class="gloss" lang="zh-CN">${meanings(card)}</div>`:'<button class="action reveal" id="reveal">显示中文</button>'}</div><div class="wordactions"><button data-rate="forgot">不记得</button><button data-rate="fuzzy">模糊</button><button data-rate="known">记得</button><button class="remove-word" data-remove="${card.id}">移除单词</button></div></article>`;
